@@ -23,6 +23,7 @@ import {
 } from "@mui/material";
 import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
 import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import HourglassTopIcon from "@mui/icons-material/HourglassTop";
@@ -730,12 +731,14 @@ const Dashboard = () => {
       ...shared,
       month: dayjs(),
     });
+    const priorReceivables = computeReceivablesBeforeMonth({
+      ...shared,
+      beforeMonth: dayjs(),
+    });
     return {
       ...current,
-      priorReceivables: computeReceivablesBeforeMonth({
-        ...shared,
-        beforeMonth: dayjs(),
-      }),
+      priorReceivables,
+      allTimeReceivables: priorReceivables + current.netReceivables,
     };
   }, [adminMonthSales, transactions]);
 
@@ -1074,129 +1077,237 @@ const Dashboard = () => {
       ) : (
         <>
           {isAdmin() ? (
-            <Paper
-              elevation={0}
-              sx={{
-                p: { xs: 1.5, sm: 2 },
-                mb: 2,
-                borderRadius: 3,
-                bgcolor: surfaceColor,
-                border: `1px solid ${borderColor}`,
-              }}
-            >
-              <Stack
-                direction="row"
-                spacing={1.5}
-                alignItems="center"
-                sx={{ mb: currentMonthSales ? 1.5 : 0 }}
+            <Stack spacing={2} sx={{ mb: 2 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.5, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
               >
-                <Box
-                  sx={{
-                    width: { xs: 40, sm: 44 },
-                    height: { xs: 40, sm: 44 },
-                    borderRadius: "50%",
-                    bgcolor: "#e8f7f1",
-                    color: "#1d9a72",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
+                <Stack
+                  direction="row"
+                  spacing={1.5}
+                  alignItems="center"
+                  sx={{ mb: currentMonthSales ? 1.5 : 0 }}
                 >
-                  <PaymentsOutlinedIcon />
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography
-                    variant="subtitle1"
+                  <Box
                     sx={{
-                      color: titleColor,
-                      fontWeight: 600,
-                      lineHeight: 1.2,
+                      width: { xs: 40, sm: 44 },
+                      height: { xs: 40, sm: 44 },
+                      borderRadius: "50%",
+                      bgcolor: "#e8f7f1",
+                      color: "#1d9a72",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
                     }}
                   >
-                    Current Month Sales
+                    <PaymentsOutlinedIcon />
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="subtitle1"
+                      sx={{
+                        color: titleColor,
+                        fontWeight: 600,
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      Current Month Sales
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      {dayjs().format("MMMM YYYY")}
+                    </Typography>
+                  </Box>
+                </Stack>
+                {currentMonthSales ? (
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: {
+                        xs: "1fr",
+                        sm: "repeat(2, 1fr)",
+                        md: "repeat(4, 1fr)",
+                      },
+                      gap: { xs: 1.5, sm: 2 },
+                    }}
+                  >
+                    {(
+                      [
+                        {
+                          label: "Gross",
+                          hint: "Total gross sales",
+                          value: currentMonthSales.grossSales,
+                        },
+                        {
+                          label: "Expenses",
+                          hint: "All expenses, including fixed",
+                          value: currentMonthSales.totalExpenses,
+                        },
+                        {
+                          label: "Total Amount of Sales (Net)",
+                          hint: "Gross minus expenses",
+                          value: currentMonthSales.netSales,
+                        },
+                        {
+                          label: "NET",
+                          hint: "Total net, excluding receivables",
+                          value: currentMonthSales.netCollected,
+                        },
+                      ] as const
+                    ).map((metric) => (
+                      <Box key={metric.label} sx={{ minWidth: 0 }}>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: "block",
+                            color: titleColor,
+                            fontWeight: 600,
+                            letterSpacing: 0.4,
+                          }}
+                        >
+                          {metric.label}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontWeight: 700,
+                            color: valueColor,
+                            lineHeight: 1.15,
+                            fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {formatCurrency(metric.value)}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: titleColor }}>
+                          {metric.hint}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography variant="body2" sx={{ color: titleColor }}>
+                    Sales totals are unavailable.
                   </Typography>
-                  <Typography variant="caption" sx={{ color: titleColor }}>
-                    {dayjs().format("MMMM YYYY")}
-                  </Typography>
-                </Box>
-              </Stack>
-              {currentMonthSales ? (
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: {
-                      xs: "1fr",
-                      sm: "repeat(2, 1fr)",
-                      lg: "repeat(5, 1fr)",
-                    },
-                    gap: { xs: 1.5, sm: 2 },
-                  }}
+                )}
+              </Paper>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.5, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  spacing={1.5}
+                  alignItems="center"
+                  sx={{ mb: currentMonthSales ? 1.5 : 0 }}
                 >
-                  {(
-                    [
-                      {
-                        label: "Gross",
-                        hint: "Total gross sales",
-                        value: currentMonthSales.grossSales,
+                  <Box
+                    sx={{
+                      width: { xs: 40, sm: 44 },
+                      height: { xs: 40, sm: 44 },
+                      borderRadius: "50%",
+                      bgcolor: "#fff2d6",
+                      color: "#cf8b00",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <AccountBalanceWalletOutlinedIcon />
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="subtitle1"
+                      sx={{
+                        color: titleColor,
+                        fontWeight: 600,
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      Receivables
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      Unpaid balances
+                    </Typography>
+                  </Box>
+                </Stack>
+                {currentMonthSales ? (
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: {
+                        xs: "1fr",
+                        sm: "repeat(2, 1fr)",
+                        md: "repeat(3, 1fr)",
                       },
-                      {
-                        label: "Expenses",
-                        hint: "All expenses, including fixed",
-                        value: currentMonthSales.totalExpenses,
-                      },
-                      {
-                        label: "NET",
-                        hint: "Total net, excluding receivables",
-                        value: currentMonthSales.netCollected,
-                      },
-                      {
-                        label: "Receivables",
-                        hint: "Current month",
-                        value: currentMonthSales.netReceivables,
-                      },
-                      {
-                        label: "Receivables (All time)",
-                        hint: "Unpaid balances from previous months",
-                        value: currentMonthSales.priorReceivables,
-                      },
-                    ] as const
-                  ).map((metric) => (
-                    <Box key={metric.label} sx={{ minWidth: 0 }}>
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          display: "block",
-                          color: titleColor,
-                          fontWeight: 600,
-                          letterSpacing: 0.4,
-                        }}
-                      >
-                        {metric.label}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          fontWeight: 700,
-                          color: valueColor,
-                          lineHeight: 1.15,
-                          fontSize: { xs: "1.35rem", sm: "1.6rem" },
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        {formatCurrency(metric.value)}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: titleColor }}>
-                        {metric.hint}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
-              ) : (
-                <Typography variant="body2" sx={{ color: titleColor }}>
-                  Sales totals are unavailable.
-                </Typography>
-              )}
-            </Paper>
+                      gap: { xs: 1.5, sm: 2 },
+                    }}
+                  >
+                    {(
+                      [
+                        {
+                          label: "Receivables",
+                          hint: "Exact unpaid balances this month",
+                          value: currentMonthSales.netReceivables,
+                        },
+                        {
+                          label: "Receivables (Previous months)",
+                          hint: "Unpaid balances from previous months",
+                          value: currentMonthSales.priorReceivables,
+                        },
+                        {
+                          label: "Total Receivables (All time)",
+                          hint: "All unpaid balances, including this month",
+                          value: currentMonthSales.allTimeReceivables,
+                        },
+                      ] as const
+                    ).map((metric) => (
+                      <Box key={metric.label} sx={{ minWidth: 0 }}>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: "block",
+                            color: titleColor,
+                            fontWeight: 600,
+                            letterSpacing: 0.4,
+                          }}
+                        >
+                          {metric.label}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontWeight: 700,
+                            color: valueColor,
+                            lineHeight: 1.15,
+                            fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {formatCurrency(metric.value)}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: titleColor }}>
+                          {metric.hint}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography variant="body2" sx={{ color: titleColor }}>
+                    Receivables are unavailable.
+                  </Typography>
+                )}
+              </Paper>
+            </Stack>
           ) : null}
           <Grid container spacing={2} alignItems="stretch">
             {cards.map((card) => {

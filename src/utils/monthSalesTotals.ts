@@ -56,9 +56,9 @@ export type MonthSalesTotals = {
   grossSales: number;
   /** Gross sales minus recorded and fixed internal expenses. */
   netSales: number;
-  /** Unpaid share of net sales for jobs received in the month. */
+  /** Exact remaining balance on jobs received in the month. */
   netReceivables: number;
-  /** Paid share of net sales for jobs received in the month. */
+  /** Paid sales minus all expenses. Receivables are not included. */
   netCollected: number;
   /** Remaining balance on jobs received in the month. */
   unpaidBalances: number;
@@ -121,9 +121,8 @@ export const computeMonthSalesTotals = (input: {
   );
   const totalExpenses = recordedInternalExpenses + fixedMonthlyTotal;
   const netSales = grossSales - totalExpenses;
-  const netCollected =
-    grossSales > 0 ? netSales * (paidOnSales / grossSales) : netSales;
-  const netReceivables = grossSales > 0 ? netSales - netCollected : 0;
+  const netReceivables = unpaidBalances;
+  const netCollected = paidOnSales - totalExpenses;
 
   return {
     grossSales,
