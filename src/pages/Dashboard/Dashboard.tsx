@@ -46,6 +46,23 @@ import hostingService, {
 } from "../../services/hostingService";
 import { toPascalCase } from "../../utils/stringUtils";
 import { getLoadsThresholdColor } from "../../utils/loadsThresholdColor";
+import { isAdmin } from "../../utils/roleAccess";
+import {
+  computeMonthSalesTotals,
+  computeReceivablesBeforeMonth,
+} from "../../utils/monthSalesTotals";
+import addonsPricingService, {
+  type AddonsPricing,
+} from "../../services/addonsPricingService";
+import expenseItemService, {
+  type ExpenseItem,
+} from "../../services/expenseItemService";
+import expenseRecordService, {
+  type ExpenseRecord,
+} from "../../services/expenseRecordService";
+import fixedMonthlyExpenseService, {
+  type FixedMonthlyExpense,
+} from "../../services/fixedMonthlyExpenseService";
 import { getTransactionNoteDetailLines } from "../../utils/transactionNoteDetails";
 import {
   getLatestPickupDateOnDate,
@@ -79,6 +96,12 @@ type DashboardCard = {
 const formatCount = (value: number): string => {
   return Math.round(value).toLocaleString("en-US");
 };
+
+const formatCurrency = (value: number): string =>
+  `₱${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 const splitPipedLabels = (label: string): string[] =>
   label.split("|").map((s) => s.trim()).filter((s) => s.length > 0);
@@ -197,6 +220,13 @@ const Dashboard = () => {
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [transactions, setTransactions] = React.useState<Transaction[]>([]);
+  const [adminMonthSales, setAdminMonthSales] = React.useState<{
+    addonsPricing: AddonsPricing;
+    expenseItems: ExpenseItem[];
+    expenseRecords: ExpenseRecord[];
+    fixedMonthlyExpenses: FixedMonthlyExpense[];
+    fixedMonthlySnapshots: Record<string, number>;
+  } | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = React.useState<Date | null>(null);
   const [refreshError, setRefreshError] = React.useState<string | null>(null);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = React.useState(() => {
@@ -237,8 +267,45 @@ const Dashboard = () => {
           !(t as Transaction & { isdeleted?: boolean }).isdeleted,
       );
 
+      let nextAdminMonthSales:
+        | {
+            addonsPricing: AddonsPricing;
+            expenseItems: ExpenseItem[];
+            expenseRecords: ExpenseRecord[];
+            fixedMonthlyExpenses: FixedMonthlyExpense[];
+            fixedMonthlySnapshots: Record<string, number>;
+          }
+        | null
+        | undefined;
+
+      if (isAdmin()) {
+        try {
+          const [pricingData, expItems, expRecords, fixedBundle] =
+            await Promise.all([
+              addonsPricingService.get(),
+              expenseItemService.getAllForLookup(),
+              expenseRecordService.getAll(),
+              fixedMonthlyExpenseService.getAllWithSnapshots(),
+            ]);
+          if (fetchSeqRef.current !== seq) return;
+          nextAdminMonthSales = {
+            addonsPricing: pricingData,
+            expenseItems: expItems,
+            expenseRecords: expRecords,
+            fixedMonthlyExpenses: fixedBundle.items,
+            fixedMonthlySnapshots: fixedBundle.monthSnapshots,
+          };
+        } catch {
+          if (fetchSeqRef.current !== seq) return;
+          nextAdminMonthSales = silent ? undefined : null;
+        }
+      }
+
       const apply = () => {
         setTransactions(nextTransactions);
+        if (nextAdminMonthSales !== undefined) {
+          setAdminMonthSales(nextAdminMonthSales);
+        }
         setLastUpdatedAt(new Date());
         setRefreshError(null);
         setError(null);
@@ -649,6 +716,29 @@ const Dashboard = () => {
   const availableTodayTransactions = metrics.todaysTransactions;
   const totalAvailableLoads = availableOlderLoads + availableTodayLoads;
 
+  const currentMonthSales = React.useMemo(() => {
+    if (!isAdmin() || !adminMonthSales) return null;
+    const shared = {
+      transactions,
+      addonsPricing: adminMonthSales.addonsPricing,
+      expenseItems: adminMonthSales.expenseItems,
+      expenseRecords: adminMonthSales.expenseRecords,
+      fixedMonthlyExpenses: adminMonthSales.fixedMonthlyExpenses,
+      fixedMonthlySnapshots: adminMonthSales.fixedMonthlySnapshots,
+    };
+    const current = computeMonthSalesTotals({
+      ...shared,
+      month: dayjs(),
+    });
+    return {
+      ...current,
+      priorReceivables: computeReceivablesBeforeMonth({
+        ...shared,
+        beforeMonth: dayjs(),
+      }),
+    };
+  }, [adminMonthSales, transactions]);
+
   const cards: DashboardCard[] = [
     {
       key: "total-available-loads",
@@ -983,6 +1073,131 @@ const Dashboard = () => {
         </>
       ) : (
         <>
+          {isAdmin() ? (
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 1.5, sm: 2 },
+                mb: 2,
+                borderRadius: 3,
+                bgcolor: surfaceColor,
+                border: `1px solid ${borderColor}`,
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={1.5}
+                alignItems="center"
+                sx={{ mb: currentMonthSales ? 1.5 : 0 }}
+              >
+                <Box
+                  sx={{
+                    width: { xs: 40, sm: 44 },
+                    height: { xs: 40, sm: 44 },
+                    borderRadius: "50%",
+                    bgcolor: "#e8f7f1",
+                    color: "#1d9a72",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <PaymentsOutlinedIcon />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{
+                      color: titleColor,
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Current Month Sales
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: titleColor }}>
+                    {dayjs().format("MMMM YYYY")}
+                  </Typography>
+                </Box>
+              </Stack>
+              {currentMonthSales ? (
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: {
+                      xs: "1fr",
+                      sm: "repeat(2, 1fr)",
+                      lg: "repeat(5, 1fr)",
+                    },
+                    gap: { xs: 1.5, sm: 2 },
+                  }}
+                >
+                  {(
+                    [
+                      {
+                        label: "Gross",
+                        hint: "Total gross sales",
+                        value: currentMonthSales.grossSales,
+                      },
+                      {
+                        label: "Expenses",
+                        hint: "All expenses, including fixed",
+                        value: currentMonthSales.totalExpenses,
+                      },
+                      {
+                        label: "NET",
+                        hint: "Total net, excluding receivables",
+                        value: currentMonthSales.netCollected,
+                      },
+                      {
+                        label: "Receivables",
+                        hint: "Current month",
+                        value: currentMonthSales.netReceivables,
+                      },
+                      {
+                        label: "Receivables (All time)",
+                        hint: "Unpaid balances from previous months",
+                        value: currentMonthSales.priorReceivables,
+                      },
+                    ] as const
+                  ).map((metric) => (
+                    <Box key={metric.label} sx={{ minWidth: 0 }}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          display: "block",
+                          color: titleColor,
+                          fontWeight: 600,
+                          letterSpacing: 0.4,
+                        }}
+                      >
+                        {metric.label}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          fontWeight: 700,
+                          color: valueColor,
+                          lineHeight: 1.15,
+                          fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {formatCurrency(metric.value)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: titleColor }}>
+                        {metric.hint}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              ) : (
+                <Typography variant="body2" sx={{ color: titleColor }}>
+                  Sales totals are unavailable.
+                </Typography>
+              )}
+            </Paper>
+          ) : null}
           <Grid container spacing={2} alignItems="stretch">
             {cards.map((card) => {
               const pairedLabels = card.secondaryLabel

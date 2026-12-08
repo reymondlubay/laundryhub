@@ -37,7 +37,6 @@ import expenseRecordService, {
   type ExpenseRecord,
 } from "../../services/expenseRecordService";
 import fixedMonthlyExpenseService, {
-  getFixedMonthlyTotalForMonth,
   type FixedMonthlyExpense,
 } from "../../services/fixedMonthlyExpenseService";
 import { toPascalCase } from "../../utils/stringUtils";
@@ -46,6 +45,11 @@ import {
   getTransactionDiscount,
 } from "../../utils/pricing";
 import { usePaginatedTableScroll } from "../../hooks/usePaginatedTableScroll";
+import {
+  getElectricBillEstimateForMonth,
+  shouldApplyElectricBillEstimate,
+} from "../../utils/salesReportExpenses";
+import { computeMonthSalesTotals } from "../../utils/monthSalesTotals";
 
 type TransactionLegacy = Transaction & {
   customerid?: string;
@@ -125,6 +129,7 @@ type ExpenseRow = {
   expenseName: string;
   source: "inventory" | "expense";
   amount: number;
+  isEstimate?: boolean;
 };
 
 const SalesReport: React.FC = () => {
@@ -273,6 +278,24 @@ const SalesReport: React.FC = () => {
       };
     });
 
+    if (shouldApplyElectricBillEstimate(selectedMonth)) {
+      const estimate = getElectricBillEstimateForMonth(
+        expenseRecords,
+        expenseItems,
+        selectedMonth,
+      );
+      if (estimate) {
+        rows.push({
+          id: `estimate-electric-${selectedMonth.format("YYYY-MM")}`,
+          date: dayjs().format("YYYY-MM-DD"),
+          expenseName: `[Expense] ${estimate.expenseItemName} (Estimate)`,
+          source: "expense",
+          amount: estimate.amount,
+          isEstimate: true,
+        });
+      }
+    }
+
     rows.sort((a, b) => {
       const ta = a.date ? dayjs(a.date).valueOf() : 0;
       const tb = b.date ? dayjs(b.date).valueOf() : 0;
@@ -281,7 +304,13 @@ const SalesReport: React.FC = () => {
     });
 
     return rows;
-  }, [expenseItemById, expenseRecords, inventoryItemById, selectedMonth]);
+  }, [
+    expenseItemById,
+    expenseItems,
+    expenseRecords,
+    inventoryItemById,
+    selectedMonth,
+  ]);
 
   // For the "Total Paid" tally we still sum payments by `paymentDate` within
   // the selected month even when the parent transaction is older, since 1.3
@@ -305,39 +334,48 @@ const SalesReport: React.FC = () => {
     return inMonth.reduce((s, t) => s + getTransactionDiscount(t), 0);
   }, [selectedMonth, transactions]);
 
-  const totals = React.useMemo(() => {
-    const totalSales = salesRows.reduce((s, r) => s + r.price, 0);
-    const recordedInternalExpenses = expenseRows.reduce((s, r) => s + r.amount, 0);
-    const monthKey = selectedMonth.isValid()
-      ? selectedMonth.format("YYYY-MM")
-      : dayjs().format("YYYY-MM");
-    const fixedMonthlyTotal = getFixedMonthlyTotalForMonth(
-      fixedMonthlyExpenses,
-      monthKey,
-      fixedMonthlySnapshots,
+  const electricBillEstimate = React.useMemo(() => {
+    if (!shouldApplyElectricBillEstimate(selectedMonth)) return null;
+    return getElectricBillEstimateForMonth(
+      expenseRecords,
+      expenseItems,
+      selectedMonth,
     );
-    const totalExpenses = recordedInternalExpenses + fixedMonthlyTotal;
-    const totalUnpaid = salesRows.reduce((s, r) => s + r.balance, 0);
-    const netSales = totalSales - totalExpenses;
+  }, [expenseItems, expenseRecords, selectedMonth]);
+
+  const totals = React.useMemo(() => {
+    const monthTotals = computeMonthSalesTotals({
+      transactions,
+      addonsPricing,
+      expenseRecords,
+      expenseItems,
+      fixedMonthlyExpenses,
+      fixedMonthlySnapshots,
+      month: selectedMonth,
+    });
 
     return {
-      totalSales,
+      totalSales: monthTotals.grossSales,
       totalDiscount,
-      recordedInternalExpenses,
-      fixedMonthlyTotal,
-      totalExpenses,
-      netSales,
+      recordedInternalExpenses: monthTotals.recordedInternalExpenses,
+      fixedMonthlyTotal: monthTotals.fixedMonthlyTotal,
+      totalExpenses: monthTotals.totalExpenses,
+      netSales: monthTotals.netSales,
+      netCollected: monthTotals.netCollected,
+      netReceivables: monthTotals.netReceivables,
       totalPaid: totalPaidInMonth,
-      totalUnpaid,
+      totalUnpaid: monthTotals.unpaidBalances,
     };
   }, [
-    expenseRows,
+    addonsPricing,
+    expenseItems,
+    expenseRecords,
     fixedMonthlyExpenses,
     fixedMonthlySnapshots,
-    salesRows,
     selectedMonth,
     totalPaidInMonth,
     totalDiscount,
+    transactions,
   ]);
 
   const monthText = selectedMonth.isValid()
@@ -448,6 +486,14 @@ const SalesReport: React.FC = () => {
             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
               Table lists recorded expenses only. Active fixed monthly items from
               Settings are included in Summary totals below.
+              {electricBillEstimate ? (
+                <>
+                  {" "}
+                  Electric bill for this month is estimated from{" "}
+                  {electricBillEstimate.basedOnMonth.format("MMMM YYYY")} until
+                  the actual bill is recorded.
+                </>
+              ) : null}
             </Typography>
             <TableContainer ref={expenseScroll.tableContainerRef} sx={{ maxHeight: 450 }}>
               <Table size="small" stickyHeader>
@@ -473,9 +519,22 @@ const SalesReport: React.FC = () => {
                         expensePage * expenseRowsPerPage + expenseRowsPerPage,
                       )
                       .map((row) => (
-                        <TableRow key={row.id}>
-                          <TableCell>{formatDateTime(row.date)}</TableCell>
-                          <TableCell>{row.expenseName}</TableCell>
+                        <TableRow
+                          key={row.id}
+                          sx={
+                            row.isEstimate
+                              ? { bgcolor: "action.hover" }
+                              : undefined
+                          }
+                        >
+                          <TableCell>
+                            {row.isEstimate ? "—" : formatDateTime(row.date)}
+                          </TableCell>
+                          <TableCell
+                            sx={row.isEstimate ? { fontStyle: "italic" } : undefined}
+                          >
+                            {row.expenseName}
+                          </TableCell>
                           <TableCell>
                             {row.source === "inventory" ? "Inventory" : "Expense"}
                           </TableCell>
@@ -515,8 +574,16 @@ const SalesReport: React.FC = () => {
               Total Discount - {formatCurrency(totals.totalDiscount)}
             </Typography>
             <Typography>
-              Internal expenses (recorded) -{" "}
-              {formatCurrency(totals.recordedInternalExpenses)}
+              Internal expenses (
+              {electricBillEstimate ? (
+                <Box component="span" sx={{ color: "#f44336" }}>
+                  recorded, incl. electric bill estimate (
+                  {formatCurrency(electricBillEstimate.amount)})
+                </Box>
+              ) : (
+                "recorded"
+              )}
+              ) - {formatCurrency(totals.recordedInternalExpenses)}
             </Typography>
             <Typography>
               Fixed monthly expenses (active) -{" "}
@@ -527,6 +594,14 @@ const SalesReport: React.FC = () => {
             </Typography>
             <Typography sx={{ fontWeight: 700, mt: 0.5 }}>
               Total Amount of Sales (Net) - {formatCurrency(totals.netSales)}
+            </Typography>
+            <Typography sx={{ pl: 2 }}>
+              Total Amount of Sales (Net) Collected -{" "}
+              {formatCurrency(totals.netCollected)}
+            </Typography>
+            <Typography sx={{ pl: 2 }}>
+              Total Amount of Sales (Net) Receivables -{" "}
+              {formatCurrency(totals.netReceivables)}
             </Typography>
             <Divider sx={{ my: 1 }} />
             <Typography sx={{ fontWeight: 700 }}>
