@@ -45,6 +45,7 @@ import type {
 import NumberField from "../../../../components/NumberField/NumberField";
 import BillSummary from "./components/BillSummary";
 import type { Transaction } from "../../../../services/transactionService";
+import { isTransactionTransferred } from "../../../../utils/transactionTransfer";
 import transactionService from "../../../../services/transactionService";
 import customerService from "../../../../services/customerService";
 import userService from "../../../../services/userService";
@@ -129,6 +130,7 @@ export type TransactionFormValues = {
   estimatedPickup: Dayjs | null;
   datePickup: Dayjs | null;
   isDelivered: boolean;
+  isTransferred: boolean;
   items: LaundryItem[];
   whitePrice: number;
   fabcon: number;
@@ -598,6 +600,7 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
         estimatedPickup: null,
         datePickup: null,
         isDelivered: false,
+        isTransferred: false,
         items: [{ type: "Clothes", kg: 0, loads: 0, price: 0, nickname: "" }],
         whitePrice: 0,
         fabcon: 0,
@@ -629,6 +632,7 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
       dateloaded?: string;
       estimatedpickup?: string;
       isdelivered?: boolean;
+      istransferred?: boolean;
       datepickup?: string;
       whiteprice?: number;
       fabconqty?: number;
@@ -656,6 +660,7 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
           ? dayjs(tx.datePickup || tx.datepickup)
           : null,
       isDelivered: Boolean(activeTransaction.isDelivered ?? tx.isdelivered),
+      isTransferred: isTransactionTransferred(activeTransaction),
       items:
         activeTransaction.loadDetails?.length || tx.loaddetails?.length
           ? (activeTransaction.loadDetails || tx.loaddetails || []).map((item) => ({
@@ -925,7 +930,10 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
             const payload = {
               customerId: values.customer,
               dateReceived: toApiDateTimeString(values.receiveDate)!,
-              dateLoaded: toApiDateTimeString(values.dateLoaded),
+              dateLoaded: values.isTransferred
+                ? null
+                : toApiDateTimeString(values.dateLoaded),
+              isTransferred: values.isTransferred,
               estimatedPickup: toApiDateTimeString(values.estimatedPickup),
               ...(isEditing
                 ? {}
@@ -1092,6 +1100,17 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
           //console.log("render:", values);
           const releaseFieldsDisabled =
             !isEditing || !isPickupFilled(values.dateLoaded);
+          const savedTransaction = activeTransaction as
+            | (Transaction & { dateloaded?: string })
+            | null;
+          const recordAlreadyLoaded = Boolean(
+            savedTransaction &&
+              isPickupFilled(
+                savedTransaction.dateLoaded || savedTransaction.dateloaded,
+              ),
+          );
+          const transferDisabled =
+            recordAlreadyLoaded || isPickupFilled(values.dateLoaded);
 
           const renderDatePicker = (
             field:
@@ -1359,10 +1378,43 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
                           true,
                         )}
                       </Grid>
-                      <Grid size={{ xs: 12, sm: 4 }}>
-                        {renderDatePicker("dateLoaded", "Date Loaded", true)}
+                      <Grid size={{ xs: 12, sm: 3 }}>
+                        {renderDatePicker(
+                          "dateLoaded",
+                          "Date Loaded",
+                          true,
+                          undefined,
+                          values.isTransferred,
+                        )}
                       </Grid>
-                      <Grid size={{ xs: 12, sm: 4 }}>
+                      <Grid
+                        size={{ xs: 12, sm: 3 }}
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        <FormControlLabel
+                          sx={{ m: 0, whiteSpace: "nowrap" }}
+                          control={
+                            <Checkbox
+                              id="tx-form-isTransferred"
+                              size="small"
+                              checked={values.isTransferred}
+                              disabled={transferDisabled}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setFieldValue("isTransferred", checked);
+                                if (checked) {
+                                  setFieldValue("dateLoaded", null);
+                                }
+                              }}
+                            />
+                          }
+                          label="Transferred"
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 3 }}>
                         <TextField
                           id="tx-form-discount"
                           label="Discount"
@@ -1397,7 +1449,7 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
                         />
                       </Grid>
                       <Grid
-                        size={{ xs: 12, sm: 4 }}
+                        size={{ xs: 12, sm: 3 }}
                         sx={{
                           display: "flex",
                           alignItems: "center",

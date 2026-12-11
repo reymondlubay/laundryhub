@@ -1,4 +1,5 @@
 import type { Transaction } from "../services/transactionService";
+import { isTransactionTransferred } from "./transactionTransfer";
 
 /** Read a numeric field; prefers API lowercase keys when both casings exist. */
 export const pickTransactionNum = (
@@ -62,5 +63,6 @@ export const normalizeTransactionRow = (
       "colorsafeunitprice",
       "colorSafeUnitPrice",
     ),
+    isTransferred: isTransactionTransferred(row),
   };
 };

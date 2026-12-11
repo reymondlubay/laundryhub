@@ -31,6 +31,7 @@ type TransactionListControlsProps = {
   showPendingOnly: boolean;
   showReadyForPickupOnly: boolean;
   showUnpaidOnly: boolean;
+  showTransferredOnly: boolean;
   showDeliveryOnly: boolean;
   sortBy: TransactionSortBy;
   sortDirection: TransactionSortDirection;
@@ -41,6 +42,7 @@ type TransactionListControlsProps = {
   onShowPendingOnlyChange: (checked: boolean) => void;
   onShowReadyForPickupOnlyChange: (checked: boolean) => void;
   onShowUnpaidOnlyChange: (checked: boolean) => void;
+  onShowTransferredOnlyChange: (checked: boolean) => void;
   onShowDeliveryOnlyChange: (checked: boolean) => void;
   onSortByChange: (value: TransactionSortBy) => void;
   onSortDirectionChange: (value: TransactionSortDirection) => void;
@@ -65,45 +67,11 @@ const ControlLabel = ({ children }: { children: React.ReactNode }) => (
   </Typography>
 );
 
-const StatusLegend = () => (
-  <Stack direction="row" spacing={1.5} alignItems="center">
-    <Stack direction="row" spacing={0.5} alignItems="center">
-      <Box
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          bgcolor: "#d8f0d2",
-          border: "1px solid",
-          borderColor: "divider",
-        }}
-      />
-      <Typography variant="caption" color="text.secondary">
-        Loaded
-      </Typography>
-    </Stack>
-    <Stack direction="row" spacing={0.5} alignItems="center">
-      <Box
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          bgcolor: "#ffe7b3",
-          border: "1px solid",
-          borderColor: "divider",
-        }}
-      />
-      <Typography variant="caption" color="text.secondary">
-        Picked
-      </Typography>
-    </Stack>
-  </Stack>
-);
-
 const TransactionListControls: React.FC<TransactionListControlsProps> = ({
   showPendingOnly,
   showReadyForPickupOnly,
   showUnpaidOnly,
+  showTransferredOnly,
   showDeliveryOnly,
   sortBy,
   sortDirection,
@@ -114,6 +82,7 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
   onShowPendingOnlyChange,
   onShowReadyForPickupOnlyChange,
   onShowUnpaidOnlyChange,
+  onShowTransferredOnlyChange,
   onShowDeliveryOnlyChange,
   onSortByChange,
   onSortDirectionChange,
@@ -134,18 +103,12 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
       }}
     >
       <Stack
-        direction={{ xs: "column", lg: "row" }}
-        spacing={{ xs: 1.25, lg: 0 }}
-        alignItems={{ xs: "stretch", lg: "center" }}
-        justifyContent="space-between"
+        direction="row"
+        flexWrap="wrap"
+        alignItems="center"
+        useFlexGap
+        sx={{ gap: { xs: 1, sm: 1.5, md: 2 } }}
       >
-        <Stack
-          direction="row"
-          flexWrap="wrap"
-          alignItems="center"
-          useFlexGap
-          sx={{ gap: { xs: 1, sm: 1.5, md: 2 } }}
-        >
           <Stack direction="row" spacing={0.25} alignItems="center">
             <FormControlLabel
               sx={{ m: 0, mr: 0.5 }}
@@ -180,7 +143,7 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
               }
             />
             <FormControlLabel
-              sx={{ m: 0 }}
+              sx={{ m: 0, mr: 0.5 }}
               control={
                 <Checkbox
                   size="small"
@@ -191,6 +154,23 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
               label={
                 <Typography variant="body2" sx={{ fontSize: "0.8125rem" }}>
                   Unpaid
+                </Typography>
+              }
+            />
+            <FormControlLabel
+              sx={{ m: 0 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={showTransferredOnly}
+                  onChange={(e) =>
+                    onShowTransferredOnlyChange(e.target.checked)
+                  }
+                />
+              }
+              label={
+                <Typography variant="body2" sx={{ fontSize: "0.8125rem" }}>
+                  Transferred
                 </Typography>
               }
             />
@@ -311,16 +291,7 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
               </Typography>
             }
           />
-        </Stack>
-
-        <Box sx={{ display: { xs: "none", lg: "block" } }}>
-          <StatusLegend />
-        </Box>
       </Stack>
-
-      <Box sx={{ display: { xs: "block", lg: "none" }, mt: 0.5 }}>
-        <StatusLegend />
-      </Box>
     </Box>
   );
 };
