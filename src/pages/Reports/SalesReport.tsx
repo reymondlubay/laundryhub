@@ -50,6 +50,7 @@ import {
   shouldApplyElectricBillEstimate,
 } from "../../utils/salesReportExpenses";
 import { computeMonthSalesTotals } from "../../utils/monthSalesTotals";
+import { isTransactionTransferred } from "../../utils/transactionTransfer";
 
 type TransactionLegacy = Transaction & {
   customerid?: string;
@@ -327,6 +328,14 @@ const SalesReport: React.FC = () => {
     }, 0);
   }, [selectedMonth, transactions]);
 
+  const totalTransferredSales = React.useMemo(() => {
+    return transactions.reduce((sum, transaction) => {
+      if (!isInMonth(getDateReceived(transaction), selectedMonth)) return sum;
+      if (!isTransactionTransferred(transaction)) return sum;
+      return sum + getTransactionPrice(transaction, addonsPricing);
+    }, 0);
+  }, [addonsPricing, selectedMonth, transactions]);
+
   const totalDiscount = React.useMemo(() => {
     const inMonth = transactions.filter((t) =>
       isInMonth(getDateReceived(t), selectedMonth),
@@ -569,6 +578,10 @@ const SalesReport: React.FC = () => {
             <Typography>
               Total Sales (Net of Discount) -{" "}
               {formatCurrency(totals.totalSales)}
+            </Typography>
+            <Typography>
+              Total Transferred sales -{" "}
+              {formatCurrency(totalTransferredSales)}
             </Typography>
             <Typography sx={{ color: "#f44336" }}>
               Total Discount - {formatCurrency(totals.totalDiscount)}

@@ -6,6 +6,7 @@ import {
 } from "../../../services/addonsPricingService";
 import type { Transaction } from "../../../services/transactionService";
 import { isFullyPickedUp } from "../../../utils/transactionPickup";
+import { isTransactionTransferred } from "../../../utils/transactionTransfer";
 import { getTransactionAmountDue } from "../../../utils/pricing";
 
 export type TransactionSortBy = "default" | "kg" | "loads" | "price";
@@ -119,6 +120,7 @@ export const getTransactionEstimatedPickupIso = (
 /** Scheduled pickup applies only to unloaded transactions with a valid estimate. */
 export const hasScheduledPickup = (transaction: Transaction): boolean => {
   const tx = transaction as Transaction & { dateloaded?: string };
+  if (isTransactionTransferred(transaction)) return false;
   if (transaction.dateLoaded || tx.dateloaded) return false;
   return getTransactionEstimatedPickupIso(transaction) != null;
 };
@@ -167,7 +169,7 @@ const hasUrgentPickupPriority = (transaction: Transaction): boolean => {
     estimatedpickup?: string;
   };
   const loaded = Boolean(transaction.dateLoaded || tx.dateloaded);
-  if (loaded) return false;
+  if (loaded || isTransactionTransferred(transaction)) return false;
   const estimatedPickup = transaction.estimatedPickup || tx.estimatedpickup;
   return (
     isEstimatedPickupToday(estimatedPickup) ||
@@ -254,6 +256,7 @@ export const filterAndSortTransactions = (
     showPendingOnly: boolean;
     showReadyForPickupOnly: boolean;
     showUnpaidOnly: boolean;
+    showTransferredOnly: boolean;
     showDeliveryOnly: boolean;
     loadTypeFilter: TransactionLoadTypeFilter;
     priceMin: number | null;
@@ -273,7 +276,12 @@ export const filterAndSortTransactions = (
       };
       const loadedDate = transaction.dateLoaded || tx.dateloaded || null;
 
-      if (options.showPendingOnly && loadedDate) return false;
+      if (
+        options.showPendingOnly &&
+        (loadedDate || isTransactionTransferred(transaction))
+      ) {
+        return false;
+      }
       if (
         options.showReadyForPickupOnly &&
         (!loadedDate || isFullyPickedUp(transaction))
@@ -287,6 +295,10 @@ export const filterAndSortTransactions = (
 
   if (options.showUnpaidOnly) {
     list = list.filter((transaction) => isTransactionUnpaid(transaction));
+  }
+
+  if (options.showTransferredOnly) {
+    list = list.filter((transaction) => isTransactionTransferred(transaction));
   }
 
   if (options.showDeliveryOnly) {

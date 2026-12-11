@@ -5,6 +5,10 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControlLabel,
   Grid,
   Paper,
@@ -31,6 +35,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import DeliveryDiningOutlinedIcon from "@mui/icons-material/DeliveryDiningOutlined";
 import HistoryIcon from "@mui/icons-material/History";
+import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import dayjs from "dayjs";
 import { useThemeContext } from "../../components/ThemeContext/ThemeContext";
 import {
@@ -42,6 +47,7 @@ import transactionService, {
   type PaymentDetail,
   type Transaction,
 } from "../../services/transactionService";
+import { isTransactionTransferred } from "../../utils/transactionTransfer";
 import hostingService, {
   type HostingStatus,
 } from "../../services/hostingService";
@@ -66,12 +72,14 @@ import fixedMonthlyExpenseService, {
 } from "../../services/fixedMonthlyExpenseService";
 import { getTransactionNoteDetailLines } from "../../utils/transactionNoteDetails";
 import {
+  getLatestPickup,
   getLatestPickupDateOnDate,
   getPickupLoadsOnDate,
   getRemainingLoads,
   isFullyPickedUp,
   transactionHadPickupOnDate,
 } from "../../utils/transactionPickup";
+import { getTransactionTransferredAt } from "../../utils/transactionTransfer";
 
 const DASHBOARD_AUTO_REFRESH_KEY = "laundryhub.dashboard.autoRefresh";
 const DASHBOARD_REFRESH_INTERVAL_MS = 30_000;
@@ -143,6 +151,20 @@ const getPaymentDate = (payment: PaymentDetail): string | undefined => {
   const item = payment as PaymentDetail & { paymentdate?: string };
   return payment.paymentDate || item.paymentdate;
 };
+
+const renderCustomerName = (
+  transaction: Transaction,
+  markTransferred = false,
+) => (
+  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+    <span>{toPascalCase(transaction.customer?.name || "-")}</span>
+    {markTransferred && isTransactionTransferred(transaction) ? (
+      <Tooltip title="Transferred">
+        <SwapHorizOutlinedIcon sx={{ fontSize: 16, color: "#7e22ce" }} />
+      </Tooltip>
+    ) : null}
+  </Box>
+);
 
 const getTransactionLoads = (transaction: Transaction): number => {
   const tx = transaction as Transaction & {
@@ -230,6 +252,8 @@ const Dashboard = () => {
   } | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = React.useState<Date | null>(null);
   const [refreshError, setRefreshError] = React.useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const [detailsLoading, setDetailsLoading] = React.useState(false);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = React.useState(() => {
     try {
       return window.localStorage.getItem(DASHBOARD_AUTO_REFRESH_KEY) === "1";
@@ -249,11 +273,15 @@ const Dashboard = () => {
   const fetchSeqRef = React.useRef(0);
   const hostingSeqRef = React.useRef(0);
 
-  const loadTransactions = React.useCallback(async (options?: { silent?: boolean }) => {
+  const loadTransactions = React.useCallback(async (options?: {
+    silent?: boolean;
+    immediate?: boolean;
+  }) => {
     const silent = Boolean(options?.silent);
+    const immediate = Boolean(options?.immediate);
     const seq = ++fetchSeqRef.current;
 
-    if (!silent) {
+    if (!silent && !immediate) {
       setLoading(true);
       setError(null);
     }
@@ -312,7 +340,7 @@ const Dashboard = () => {
         setError(null);
       };
 
-      if (silent) {
+      if (silent && !immediate) {
         startTransition(apply);
       } else {
         apply();
@@ -327,7 +355,7 @@ const Dashboard = () => {
         setError(message);
       }
     } finally {
-      if (fetchSeqRef.current === seq && !silent) {
+      if (fetchSeqRef.current === seq && !silent && !immediate) {
         setLoading(false);
       }
     }
@@ -336,6 +364,18 @@ const Dashboard = () => {
   React.useEffect(() => {
     void loadTransactions({ silent: false });
   }, [loadTransactions]);
+
+  React.useEffect(() => {
+    if (!detailsOpen) return;
+    let cancelled = false;
+    setDetailsLoading(true);
+    void loadTransactions({ silent: true, immediate: true }).finally(() => {
+      if (!cancelled) setDetailsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailsOpen, loadTransactions]);
 
   React.useEffect(() => {
     if (!autoRefreshEnabled || loading) return;
@@ -492,6 +532,7 @@ const Dashboard = () => {
 
     const todaysPending = activeTransactions
       .filter((transaction) => {
+        if (isTransactionTransferred(transaction)) return false;
         const hasLoadedDate = Boolean(
           getTransactionDate(transaction, "dateLoaded"),
         );
@@ -530,7 +571,11 @@ const Dashboard = () => {
 
   const pendingTransactions = React.useMemo(() => {
     return activeTransactions
-      .filter((transaction) => !getTransactionDate(transaction, "dateLoaded"))
+      .filter(
+        (transaction) =>
+          !isTransactionTransferred(transaction) &&
+          !getTransactionDate(transaction, "dateLoaded"),
+      )
       .sort((a, b) => {
         const aEstimated = dayjs(getTransactionDate(a, "estimatedPickup"));
         const bEstimated = dayjs(getTransactionDate(b, "estimatedPickup"));
@@ -693,6 +738,7 @@ const Dashboard = () => {
   const availableOlderTransactions = React.useMemo(
     () =>
       activeTransactions.filter((transaction) => {
+        if (isTransactionTransferred(transaction)) return false;
         const received = getTransactionDate(transaction, "dateReceived");
         if (received) {
           const date = dayjs(received);
@@ -713,9 +759,58 @@ const Dashboard = () => {
     [availableOlderTransactions],
   );
 
-  const availableTodayLoads = metrics.todaysLoad;
-  const availableTodayTransactions = metrics.todaysTransactions;
+  const availableTodayTransactionsList = React.useMemo(
+    () =>
+      activeTransactions.filter(
+        (transaction) =>
+          !isTransactionTransferred(transaction) &&
+          isSameDay(getTransactionDate(transaction, "dateReceived")),
+      ),
+    [activeTransactions],
+  );
+  const availableTodayLoads = React.useMemo(
+    () =>
+      availableTodayTransactionsList.reduce(
+        (sum, transaction) => sum + getTransactionLoads(transaction),
+        0,
+      ),
+    [availableTodayTransactionsList],
+  );
+  const availableTodayTransactions = availableTodayTransactionsList.length;
   const totalAvailableLoads = availableOlderLoads + availableTodayLoads;
+
+  const transferredTransactions = React.useMemo(() => {
+    return activeTransactions
+      .filter(
+        (transaction) =>
+          isTransactionTransferred(transaction) &&
+          isSameDay(getTransactionTransferredAt(transaction)),
+      )
+      .sort((a, b) => {
+        const aDate = dayjs(getTransactionTransferredAt(a));
+        const bDate = dayjs(getTransactionTransferredAt(b));
+        if (aDate.isValid() && bDate.isValid() && !aDate.isSame(bDate)) {
+          return bDate.valueOf() - aDate.valueOf();
+        }
+        if (aDate.isValid() && !bDate.isValid()) return -1;
+        if (!aDate.isValid() && bDate.isValid()) return 1;
+        const aReceived = dayjs(getTransactionDate(a, "dateReceived"));
+        const bReceived = dayjs(getTransactionDate(b, "dateReceived"));
+        if (!aReceived.isValid() && !bReceived.isValid()) return 0;
+        if (!aReceived.isValid()) return 1;
+        if (!bReceived.isValid()) return -1;
+        return bReceived.valueOf() - aReceived.valueOf();
+      });
+  }, [activeTransactions]);
+
+  const totalTransferredLoads = React.useMemo(
+    () =>
+      transferredTransactions.reduce(
+        (sum, transaction) => sum + getTransactionLoads(transaction),
+        0,
+      ),
+    [transferredTransactions],
+  );
 
   const currentMonthSales = React.useMemo(() => {
     if (!isAdmin() || !adminMonthSales) return null;
@@ -727,20 +822,32 @@ const Dashboard = () => {
       fixedMonthlyExpenses: adminMonthSales.fixedMonthlyExpenses,
       fixedMonthlySnapshots: adminMonthSales.fixedMonthlySnapshots,
     };
-    const current = computeMonthSalesTotals({
+    return computeMonthSalesTotals({
       ...shared,
       month: dayjs(),
     });
+  }, [adminMonthSales, transactions]);
+
+  const olderReceivables = React.useMemo(() => {
+    if (
+      !detailsOpen ||
+      detailsLoading ||
+      !isAdmin() ||
+      !adminMonthSales ||
+      !currentMonthSales
+    ) {
+      return null;
+    }
     const priorReceivables = computeReceivablesBeforeMonth({
-      ...shared,
+      transactions,
+      addonsPricing: adminMonthSales.addonsPricing,
       beforeMonth: dayjs(),
     });
     return {
-      ...current,
       priorReceivables,
-      allTimeReceivables: priorReceivables + current.netReceivables,
+      allTimeReceivables: priorReceivables + currentMonthSales.netReceivables,
     };
-  }, [adminMonthSales, transactions]);
+  }, [adminMonthSales, currentMonthSales, detailsLoading, detailsOpen, transactions]);
 
   const cards: DashboardCard[] = [
     {
@@ -771,6 +878,16 @@ const Dashboard = () => {
       icon: <PendingActionsOutlinedIcon />,
       iconBg: "#fff2d6",
       iconColor: "#cf8b00",
+    },
+    {
+      key: "transferred-loads",
+      title: "Transferred",
+      value: totalTransferredLoads,
+      secondaryValue: transferredTransactions.length,
+      secondaryLabel: "Loads | Transaction",
+      icon: <SwapHorizOutlinedIcon />,
+      iconBg: "#f3e8ff",
+      iconColor: "#7e22ce",
     },
     {
       key: "todays-paid",
@@ -894,6 +1011,13 @@ const Dashboard = () => {
               </Button>
             </Stack>
           ) : null}
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setDetailsOpen(true)}
+          >
+            More details
+          </Button>
           <FormControlLabel
             control={
               <Switch
@@ -1245,11 +1369,7 @@ const Dashboard = () => {
                   <Box
                     sx={{
                       display: "grid",
-                      gridTemplateColumns: {
-                        xs: "1fr",
-                        sm: "repeat(2, 1fr)",
-                        md: "repeat(3, 1fr)",
-                      },
+                      gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
                       gap: { xs: 1.5, sm: 2 },
                     }}
                   >
@@ -1259,16 +1379,6 @@ const Dashboard = () => {
                           label: "Receivables",
                           hint: "Exact unpaid balances this month",
                           value: currentMonthSales.netReceivables,
-                        },
-                        {
-                          label: "Receivables (Previous months)",
-                          hint: "Unpaid balances from previous months",
-                          value: currentMonthSales.priorReceivables,
-                        },
-                        {
-                          label: "Total Receivables (All time)",
-                          hint: "All unpaid balances, including this month",
-                          value: currentMonthSales.allTimeReceivables,
                         },
                       ] as const
                     ).map((metric) => (
@@ -1961,7 +2071,527 @@ const Dashboard = () => {
 
           <Grid container spacing={2} sx={{ mt: 2 }}>
             <Grid size={{ xs: 12, md: 6 }}>
-              <Stack spacing={2}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  sx={{ mb: 1.5 }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <DeliveryDiningOutlinedIcon
+                      sx={{ color: "#1976d2", fontSize: 20 }}
+                    />
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 700,
+                        color: headingColor,
+                        fontSize: { xs: "1rem", sm: "1.25rem" },
+                      }}
+                    >
+                      Ready for Delivery
+                    </Typography>
+                  </Stack>
+                  <Typography variant="body2" sx={tableTotalLabelSx}>
+                    Transactions:{" "}
+                    {tableTotalNum(readyForDeliveryTransactions.length)} | Loads:{" "}
+                    {tableTotalNum(readyForDeliveryTotalLoads)}
+                  </Typography>
+                </Stack>
+                <TableContainer sx={{ maxHeight: "35vh" }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          Transaction Date
+                        </TableCell>
+                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          Customer
+                        </TableCell>
+                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          Loaded Date
+                        </TableCell>
+                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          Date Paid
+                        </TableCell>
+                        <TableCell align="right" sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          Loads
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {readyForDeliveryTransactions.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={5} align="center" sx={{ color: tableCellColor }}>
+                            No transactions ready for delivery.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        readyForDeliveryTransactions.map((transaction) => {
+                          const payments = transaction.paymentDetails || [];
+                          const totalPaid = payments.reduce(
+                            (sum, p) => sum + (Number(p.amount) || 0),
+                            0,
+                          );
+                          const lastPaymentDate =
+                            payments.length > 0
+                              ? payments[payments.length - 1].paymentDate
+                              : null;
+                          const paymentHistoryTooltip =
+                            payments.length === 0
+                              ? "No payments"
+                              : payments
+                                  .map(
+                                    (p) =>
+                                      `${dayjs(p.paymentDate).format("MM-DD-YY h:mm A")} - ${new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(Number(p.amount) || 0)}`,
+                                  )
+                                  .join("\n");
+
+                          return (
+                            <TableRow key={`delivery-${transaction.id}`}>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {dayjs(getTransactionDate(transaction, "dateReceived")).isValid()
+                                  ? dayjs(getTransactionDate(transaction, "dateReceived")).format("MM-DD-YY h:mm A")
+                                  : "-"}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {toPascalCase(transaction.customer?.name || "-")}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {dayjs(getTransactionDate(transaction, "dateLoaded")).isValid()
+                                  ? dayjs(getTransactionDate(transaction, "dateLoaded")).format("MM-DD-YY h:mm A")
+                                  : "-"}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
+                                  <span>
+                                    {lastPaymentDate
+                                      ? dayjs(lastPaymentDate).format("MM-DD-YY h:mm A")
+                                      : "-"}
+                                  </span>
+                                  {payments.length > 0 && (
+                                    <Tooltip
+                                      title={
+                                        <Box sx={{ whiteSpace: "pre-line", fontSize: "0.875rem" }}>
+                                          <div><strong>Payment History</strong></div>
+                                          <div>{paymentHistoryTooltip}</div>
+                                          <div style={{ marginTop: "0.5rem" }}>
+                                            <strong>
+                                              Total Paid:{" "}
+                                              {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(totalPaid)}
+                                            </strong>
+                                          </div>
+                                        </Box>
+                                      }
+                                      arrow
+                                    >
+                                      <Box component="span" sx={{ width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#1d9a72", cursor: "pointer" }}>
+                                        <HistoryIcon sx={{ fontSize: 16 }} />
+                                      </Box>
+                                    </Tooltip>
+                                  )}
+                                </Box>
+                              </TableCell>
+                              <TableCell align="right" sx={{ color: tableCellColor }}>
+                                {formatCount(getRemainingLoads(transaction))}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  sx={{ mb: 1.5 }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <SwapHorizOutlinedIcon
+                      sx={{ color: "#7e22ce", fontSize: 20 }}
+                    />
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 700,
+                        color: headingColor,
+                        fontSize: { xs: "1rem", sm: "1.25rem" },
+                      }}
+                    >
+                      Transferred
+                    </Typography>
+                  </Stack>
+                  <Typography variant="body2" sx={tableTotalLabelSx}>
+                    Transactions: {tableTotalNum(transferredTransactions.length)}
+                    {" | "}
+                    Loads: {tableTotalNum(totalTransferredLoads)}
+                  </Typography>
+                </Stack>
+                <TableContainer sx={{ maxHeight: "35vh" }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        {(
+                          [
+                            "Transaction Date",
+                            "Transferred Date",
+                            "Customer",
+                            "Pickup Date",
+                            "Loads",
+                          ] as const
+                        ).map((label) => (
+                          <TableCell
+                            key={label}
+                            align={label === "Loads" ? "right" : "left"}
+                            sx={{
+                              bgcolor: tableHeadBg,
+                              color: tableHeadColor,
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {label}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {transferredTransactions.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            align="center"
+                            sx={{ color: tableCellColor }}
+                          >
+                            No transfers today.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        transferredTransactions.map((transaction) => {
+                          const transferredAt =
+                            getTransactionTransferredAt(transaction);
+                          const pickupAt =
+                            getLatestPickup(transaction)?.pickupDate ||
+                            getTransactionDate(transaction, "datePickup");
+                          const formatStamp = (value?: string | null) =>
+                            value && dayjs(value).isValid()
+                              ? dayjs(value).format("MM-DD-YY h:mm A")
+                              : "-";
+
+                          return (
+                            <TableRow key={`transferred-${transaction.id}`}>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(
+                                  getTransactionDate(transaction, "dateReceived"),
+                                )}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(transferredAt)}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {renderCustomerName(transaction)}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(pickupAt)}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ color: tableCellColor }}
+                              >
+                                {formatCount(getTransactionLoads(transaction))}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  sx={{ mb: 1.5 }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <LocalShippingOutlinedIcon
+                      sx={{ color: "#80a93a", fontSize: 20 }}
+                    />
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 700,
+                        color: headingColor,
+                        fontSize: { xs: "1rem", sm: "1.25rem" },
+                      }}
+                    >
+                      Pickup Today
+                    </Typography>
+                  </Stack>
+                  <Typography variant="body2" sx={tableTotalLabelSx}>
+                    Total Loads: {tableTotalNum(pickupTodayTotalLoads)}
+                  </Typography>
+                </Stack>
+                <TableContainer sx={{ maxHeight: "35vh" }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell
+                          sx={{
+                            bgcolor: tableHeadBg,
+                            color: tableHeadColor,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Transaction Date
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            bgcolor: tableHeadBg,
+                            color: tableHeadColor,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Customer
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            bgcolor: tableHeadBg,
+                            color: tableHeadColor,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Pickup Date
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            bgcolor: tableHeadBg,
+                            color: tableHeadColor,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Loads
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {pickupTodayTransactions.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={4}
+                            align="center"
+                            sx={{ color: tableCellColor }}
+                          >
+                            No pickups scheduled for today.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        pickupTodayTransactions.map((transaction) => (
+                          <TableRow key={`pickup-${transaction.id}`}>
+                            <TableCell sx={{ color: tableCellColor }}>
+                              {dayjs(
+                                getTransactionDate(transaction, "dateReceived"),
+                              ).isValid()
+                                ? dayjs(
+                                    getTransactionDate(
+                                      transaction,
+                                      "dateReceived",
+                                    ),
+                                  ).format("MM-DD-YY h:mm A")
+                                : "-"}
+                            </TableCell>
+                            <TableCell sx={{ color: tableCellColor }}>
+                              {renderCustomerName(transaction, true)}
+                            </TableCell>
+                            <TableCell sx={{ color: tableCellColor }}>
+                              {(() => {
+                                const pickupDate = getLatestPickupDateOnDate(
+                                  transaction,
+                                  isSameDay,
+                                );
+                                return pickupDate && dayjs(pickupDate).isValid()
+                                  ? dayjs(pickupDate).format("MM-DD-YY h:mm A")
+                                  : "-";
+                              })()}
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{ color: tableCellColor }}
+                            >
+                              {formatCount(
+                                getPickupLoadsOnDate(transaction, isSameDay),
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Grid>
+          </Grid>
+        </>
+      )}
+      <Dialog
+        open={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        fullWidth
+        maxWidth="lg"
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Dashboard details</DialogTitle>
+        <DialogContent>
+          {detailsLoading ? (
+            <>
+              {isAdmin() ? (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: { xs: 1.25, sm: 2 },
+                    mb: 2,
+                    borderRadius: 3,
+                    bgcolor: surfaceColor,
+                    border: `1px solid ${borderColor}`,
+                  }}
+                >
+                  <Skeleton
+                    variant="text"
+                    height={32}
+                    width="30%"
+                    sx={{ mb: 2 }}
+                  />
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
+                      gap: 2,
+                    }}
+                  >
+                    <Skeleton variant="rounded" height={72} />
+                    <Skeleton variant="rounded" height={72} />
+                  </Box>
+                </Paper>
+              ) : null}
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Skeleton
+                  variant="text"
+                  height={32}
+                  width="40%"
+                  sx={{ mb: 2 }}
+                />
+                <TableContainer sx={{ maxHeight: "35vh" }}>
+                  <Table size="small" stickyHeader>
+                    <TableHeaderSkeleton columns={5} />
+                    <TableSkeleton columns={5} rows={5} />
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </>
+          ) : null}
+          {!detailsLoading && isAdmin() ? (
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 1.25, sm: 2 },
+                mb: 2,
+                borderRadius: 3,
+                bgcolor: surfaceColor,
+                border: `1px solid ${borderColor}`,
+              }}
+            >
+              <Typography
+                variant="h6"
+                sx={{ fontWeight: 700, color: headingColor, mb: 1.5 }}
+              >
+                Receivables
+              </Typography>
+              {olderReceivables ? (
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
+                    gap: 2,
+                  }}
+                >
+                  <Box>
+                    <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                      Receivables (Previous months)
+                    </Typography>
+                    <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(olderReceivables.priorReceivables)}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      Unpaid balances from previous months
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                      Total Receivables (All time)
+                    </Typography>
+                    <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(olderReceivables.allTimeReceivables)}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      All unpaid balances, including this month
+                    </Typography>
+                  </Box>
+                </Box>
+              ) : (
+                <Typography variant="body2" sx={{ color: titleColor }}>
+                  Receivables are unavailable.
+                </Typography>
+              )}
+            </Paper>
+          ) : null}
+          {!detailsLoading ? (
               <Paper
                 elevation={0}
                 sx={{
@@ -2110,9 +2740,7 @@ const Dashboard = () => {
                                   : "-"}
                               </TableCell>
                               <TableCell sx={{ color: tableCellColor }}>
-                                {toPascalCase(
-                                  transaction.customer?.name || "-",
-                                )}
+                                {renderCustomerName(transaction, true)}
                               </TableCell>
                               <TableCell sx={{ color: tableCellColor }}>
                                 {dayjs(
@@ -2200,292 +2828,12 @@ const Dashboard = () => {
                   </Table>
                 </TableContainer>
               </Paper>
-
-              <Paper
-                elevation={0}
-                sx={{
-                  p: { xs: 1.25, sm: 2 },
-                  borderRadius: 3,
-                  bgcolor: surfaceColor,
-                  border: `1px solid ${borderColor}`,
-                }}
-              >
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  sx={{ mb: 1.5 }}
-                >
-                  <Stack direction="row" spacing={0.75} alignItems="center">
-                    <DeliveryDiningOutlinedIcon
-                      sx={{ color: "#1976d2", fontSize: 20 }}
-                    />
-                    <Typography
-                      variant="h6"
-                      sx={{
-                        fontWeight: 700,
-                        color: headingColor,
-                        fontSize: { xs: "1rem", sm: "1.25rem" },
-                      }}
-                    >
-                      Ready for Delivery
-                    </Typography>
-                  </Stack>
-                  <Typography variant="body2" sx={tableTotalLabelSx}>
-                    Transactions:{" "}
-                    {tableTotalNum(readyForDeliveryTransactions.length)} | Loads:{" "}
-                    {tableTotalNum(readyForDeliveryTotalLoads)}
-                  </Typography>
-                </Stack>
-                <TableContainer sx={{ maxHeight: "35vh" }}>
-                  <Table size="small" stickyHeader>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
-                          Transaction Date
-                        </TableCell>
-                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
-                          Customer
-                        </TableCell>
-                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
-                          Loaded Date
-                        </TableCell>
-                        <TableCell sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
-                          Date Paid
-                        </TableCell>
-                        <TableCell align="right" sx={{ bgcolor: tableHeadBg, color: tableHeadColor, fontWeight: 700, whiteSpace: "nowrap" }}>
-                          Loads
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {readyForDeliveryTransactions.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={5} align="center" sx={{ color: tableCellColor }}>
-                            No transactions ready for delivery.
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        readyForDeliveryTransactions.map((transaction) => {
-                          const payments = transaction.paymentDetails || [];
-                          const totalPaid = payments.reduce(
-                            (sum, p) => sum + (Number(p.amount) || 0),
-                            0,
-                          );
-                          const lastPaymentDate =
-                            payments.length > 0
-                              ? payments[payments.length - 1].paymentDate
-                              : null;
-                          const paymentHistoryTooltip =
-                            payments.length === 0
-                              ? "No payments"
-                              : payments
-                                  .map(
-                                    (p) =>
-                                      `${dayjs(p.paymentDate).format("MM-DD-YY h:mm A")} - ${new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(Number(p.amount) || 0)}`,
-                                  )
-                                  .join("\n");
-
-                          return (
-                            <TableRow key={`delivery-${transaction.id}`}>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {dayjs(getTransactionDate(transaction, "dateReceived")).isValid()
-                                  ? dayjs(getTransactionDate(transaction, "dateReceived")).format("MM-DD-YY h:mm A")
-                                  : "-"}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {toPascalCase(transaction.customer?.name || "-")}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {dayjs(getTransactionDate(transaction, "dateLoaded")).isValid()
-                                  ? dayjs(getTransactionDate(transaction, "dateLoaded")).format("MM-DD-YY h:mm A")
-                                  : "-"}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                                  <span>
-                                    {lastPaymentDate
-                                      ? dayjs(lastPaymentDate).format("MM-DD-YY h:mm A")
-                                      : "-"}
-                                  </span>
-                                  {payments.length > 0 && (
-                                    <Tooltip
-                                      title={
-                                        <Box sx={{ whiteSpace: "pre-line", fontSize: "0.875rem" }}>
-                                          <div><strong>Payment History</strong></div>
-                                          <div>{paymentHistoryTooltip}</div>
-                                          <div style={{ marginTop: "0.5rem" }}>
-                                            <strong>
-                                              Total Paid:{" "}
-                                              {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(totalPaid)}
-                                            </strong>
-                                          </div>
-                                        </Box>
-                                      }
-                                      arrow
-                                    >
-                                      <Box component="span" sx={{ width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#1d9a72", cursor: "pointer" }}>
-                                        <HistoryIcon sx={{ fontSize: 16 }} />
-                                      </Box>
-                                    </Tooltip>
-                                  )}
-                                </Box>
-                              </TableCell>
-                              <TableCell align="right" sx={{ color: tableCellColor }}>
-                                {formatCount(getRemainingLoads(transaction))}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
-              </Stack>
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Paper
-                elevation={0}
-                sx={{
-                  p: { xs: 1.25, sm: 2 },
-                  borderRadius: 3,
-                  bgcolor: surfaceColor,
-                  border: `1px solid ${borderColor}`,
-                }}
-              >
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  sx={{ mb: 1.5 }}
-                >
-                  <Stack direction="row" spacing={0.75} alignItems="center">
-                    <LocalShippingOutlinedIcon
-                      sx={{ color: "#80a93a", fontSize: 20 }}
-                    />
-                    <Typography
-                      variant="h6"
-                      sx={{
-                        fontWeight: 700,
-                        color: headingColor,
-                        fontSize: { xs: "1rem", sm: "1.25rem" },
-                      }}
-                    >
-                      Pickup Today
-                    </Typography>
-                  </Stack>
-                  <Typography variant="body2" sx={tableTotalLabelSx}>
-                    Total Loads: {tableTotalNum(pickupTodayTotalLoads)}
-                  </Typography>
-                </Stack>
-                <TableContainer sx={{ maxHeight: "35vh" }}>
-                  <Table size="small" stickyHeader>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell
-                          sx={{
-                            bgcolor: tableHeadBg,
-                            color: tableHeadColor,
-                            fontWeight: 700,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Transaction Date
-                        </TableCell>
-                        <TableCell
-                          sx={{
-                            bgcolor: tableHeadBg,
-                            color: tableHeadColor,
-                            fontWeight: 700,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Customer
-                        </TableCell>
-                        <TableCell
-                          sx={{
-                            bgcolor: tableHeadBg,
-                            color: tableHeadColor,
-                            fontWeight: 700,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Pickup Date
-                        </TableCell>
-                        <TableCell
-                          align="right"
-                          sx={{
-                            bgcolor: tableHeadBg,
-                            color: tableHeadColor,
-                            fontWeight: 700,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Loads
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {pickupTodayTransactions.length === 0 ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={4}
-                            align="center"
-                            sx={{ color: tableCellColor }}
-                          >
-                            No pickups scheduled for today.
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        pickupTodayTransactions.map((transaction) => (
-                          <TableRow key={`pickup-${transaction.id}`}>
-                            <TableCell sx={{ color: tableCellColor }}>
-                              {dayjs(
-                                getTransactionDate(transaction, "dateReceived"),
-                              ).isValid()
-                                ? dayjs(
-                                    getTransactionDate(
-                                      transaction,
-                                      "dateReceived",
-                                    ),
-                                  ).format("MM-DD-YY h:mm A")
-                                : "-"}
-                            </TableCell>
-                            <TableCell sx={{ color: tableCellColor }}>
-                              {toPascalCase(transaction.customer?.name || "-")}
-                            </TableCell>
-                            <TableCell sx={{ color: tableCellColor }}>
-                              {(() => {
-                                const pickupDate = getLatestPickupDateOnDate(
-                                  transaction,
-                                  isSameDay,
-                                );
-                                return pickupDate && dayjs(pickupDate).isValid()
-                                  ? dayjs(pickupDate).format("MM-DD-YY h:mm A")
-                                  : "-";
-                              })()}
-                            </TableCell>
-                            <TableCell
-                              align="right"
-                              sx={{ color: tableCellColor }}
-                            >
-                              {formatCount(
-                                getPickupLoadsOnDate(transaction, isSameDay),
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
-            </Grid>
-          </Grid>
-        </>
-      )}
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDetailsOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };

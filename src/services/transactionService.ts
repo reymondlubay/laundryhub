@@ -80,6 +80,8 @@ export interface Transaction {
   detergentUnitPrice?: number;
   colorSafeUnitPrice?: number;
   isDelivered: boolean;
+  isTransferred?: boolean;
+  dateTransferred?: string;
   receivedBy?: string;
   releasedBy?: string;
   notes?: string;
@@ -100,6 +102,7 @@ export interface CreateTransactionRequest {
   estimatedPickup?: string | null;
   datePickup?: string | null;
   isDelivered?: boolean;
+  isTransferred?: boolean;
   whitePrice?: number;
   fabconQty?: number;
   detergentQty?: number;
@@ -336,6 +339,7 @@ export interface UpdateTransactionRequest {
   customerId?: string;
   dateReceived?: string;
   isDelivered?: boolean;
+  isTransferred?: boolean;
   dateLoaded?: string | null;
   estimatedPickup?: string | null;
   datePickup?: string | null;

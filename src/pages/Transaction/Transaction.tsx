@@ -2,6 +2,7 @@ import React from "react";
 import TransactionTable from "./components/TransactionTable";
 import {
   Autocomplete,
+  Box,
   Button,
   Grid,
   Stack,
@@ -11,6 +12,7 @@ import {
   Snackbar,
   Alert,
   Slide,
+  Typography,
 } from "@mui/material";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -47,6 +49,7 @@ const Transaction = () => {
   const [loadTypeFilter, setLoadTypeFilter] =
     React.useState<TransactionLoadTypeFilter>("");
   const [showUnpaidOnly, setShowUnpaidOnly] = React.useState(false);
+  const [showTransferredOnly, setShowTransferredOnly] = React.useState(false);
   const [showDeliveryOnly, setShowDeliveryOnly] = React.useState(false);
   const [priceMin, setPriceMin] = React.useState("");
   const [priceMax, setPriceMax] = React.useState("");
@@ -183,6 +186,7 @@ const Transaction = () => {
     setShowPendingOnly(false);
     setShowReadyForPickupOnly(false);
     setShowUnpaidOnly(false);
+    setShowTransferredOnly(false);
     setShowDeliveryOnly(false);
     setSortBy("default");
     setSortDirection("desc");
@@ -216,6 +220,7 @@ const Transaction = () => {
         showPendingOnly,
         showReadyForPickupOnly,
         showUnpaidOnly,
+        showTransferredOnly,
         showDeliveryOnly,
         loadTypeFilter,
         priceMin: priceRangeInvalid ? null : parsedPriceMin,
@@ -229,6 +234,7 @@ const Transaction = () => {
       showPendingOnly,
       showReadyForPickupOnly,
       showUnpaidOnly,
+      showTransferredOnly,
       showDeliveryOnly,
       loadTypeFilter,
       parsedPriceMin,
@@ -480,6 +486,7 @@ const Transaction = () => {
         showPendingOnly={showPendingOnly}
         showReadyForPickupOnly={showReadyForPickupOnly}
         showUnpaidOnly={showUnpaidOnly}
+        showTransferredOnly={showTransferredOnly}
         showDeliveryOnly={showDeliveryOnly}
         sortBy={sortBy}
         sortDirection={sortDirection}
@@ -490,6 +497,7 @@ const Transaction = () => {
         onShowPendingOnlyChange={setShowPendingOnly}
         onShowReadyForPickupOnlyChange={handleReadyForPickupChange}
         onShowUnpaidOnlyChange={setShowUnpaidOnly}
+        onShowTransferredOnlyChange={setShowTransferredOnly}
         onShowDeliveryOnlyChange={setShowDeliveryOnly}
         onSortByChange={setSortBy}
         onSortDirectionChange={setSortDirection}
@@ -497,6 +505,44 @@ const Transaction = () => {
         onPriceMinChange={setPriceMin}
         onPriceMaxChange={setPriceMax}
       />
+
+      <Stack
+        direction="row"
+        spacing={1.5}
+        alignItems="center"
+        sx={{ mb: 0.75, px: { xs: 0, sm: 0.5 } }}
+      >
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <Box
+            sx={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              bgcolor: "#d8f0d2",
+              border: "1px solid",
+              borderColor: "divider",
+            }}
+          />
+          <Typography variant="caption" color="text.secondary">
+            Loaded
+          </Typography>
+        </Stack>
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <Box
+            sx={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              bgcolor: "#ffe7b3",
+              border: "1px solid",
+              borderColor: "divider",
+            }}
+          />
+          <Typography variant="caption" color="text.secondary">
+            Picked
+          </Typography>
+        </Stack>
+      </Stack>
 
       <TransactionTable
         transactions={displayedTransactions}

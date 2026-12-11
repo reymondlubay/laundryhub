@@ -35,6 +35,7 @@ import {
   Typography,
 } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -47,6 +48,10 @@ import {
   formatExportDateLabel,
 } from "../../utils/exportFileName";
 import { toPascalCase } from "../../utils/stringUtils";
+import {
+  getTransactionTransferredAt,
+  isTransactionTransferred,
+} from "../../utils/transactionTransfer";
 import addonsPricingService, {
   DEFAULT_ADDONS_PRICING,
   type AddonsPricing,
@@ -104,6 +109,7 @@ const getTransactionFieldDate = (
 type RecordTypeFilter =
   | "all"
   | "pending"
+  | "transferred"
   | "pickup"
   | "not-pickup"
   | "with-balance"
@@ -148,8 +154,12 @@ const getTotalPaidAmount = (transaction: Transaction): number =>
     0,
   );
 
+const isTransferred = (transaction: Transaction): boolean =>
+  isTransactionTransferred(transaction);
+
 const isPending = (transaction: Transaction): boolean =>
-  !getTransactionFieldDate(transaction, "dateLoaded");
+  !getTransactionFieldDate(transaction, "dateLoaded") &&
+  !isTransferred(transaction);
 
 const isPickup = (transaction: Transaction): boolean =>
   hasAnyPickup(transaction);
@@ -389,6 +399,8 @@ const matchesRecordTypeFilter = (
   switch (recordType) {
     case "pending":
       return isPending(transaction);
+    case "transferred":
+      return isTransferred(transaction);
     case "pickup":
       return isPickup(transaction);
     case "not-pickup":
@@ -473,17 +485,18 @@ const TransactionSummary = () => {
     "asc",
   );
 
-  const handleSort = React.useCallback((column: ExportColumnKey) => {
-    setSortColumn((prevColumn) => {
-      if (prevColumn === column) {
-        setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-        return prevColumn;
+  const handleSort = React.useCallback(
+    (column: ExportColumnKey) => {
+      if (sortColumn === column) {
+        setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+      } else {
+        setSortColumn(column);
+        setSortDirection("asc");
       }
-      setSortDirection("asc");
-      return column;
-    });
-    setPage(0);
-  }, []);
+      setPage(0);
+    },
+    [sortColumn, sortDirection],
+  );
 
   const noExportColumnsSelected = React.useMemo(
     () => EXPORT_COLUMNS.every((col) => !exportColumns[col.key]),
@@ -677,7 +690,11 @@ const TransactionSummary = () => {
         case "price":
           return getTransactionGrandTotal(transaction, addonsPricing);
         case "dateLoaded":
-          return dateValue(getTransactionFieldDate(transaction, "dateLoaded"));
+          return dateValue(
+            isTransferred(transaction)
+              ? getTransactionTransferredAt(transaction)
+              : getTransactionFieldDate(transaction, "dateLoaded"),
+          );
         case "datePaid":
           return dateValue(getLatestPaymentDate(transaction));
         case "datePickup":
@@ -723,6 +740,7 @@ const TransactionSummary = () => {
     let totalDiscount = 0;
     let pickedUpCount = 0;
     let notPickedUpCount = 0;
+    let transferredLoads = 0;
 
     for (const t of list) {
       const tx = t as TransactionWithLegacyFields;
@@ -738,6 +756,8 @@ const TransactionSummary = () => {
 
       if (isFullyPickedUp(t)) pickedUpCount += 1;
       else notPickedUpCount += 1;
+
+      if (isTransferred(t)) transferredLoads += getTotalLoads(t);
     }
 
     return {
@@ -751,6 +771,7 @@ const TransactionSummary = () => {
       totalDiscount,
       pickedUpCount,
       notPickedUpCount,
+      transferredLoads,
     };
   }, [filteredTransactions, addonsPricing]);
 
@@ -792,13 +813,17 @@ const TransactionSummary = () => {
         transaction,
         "dateReceived",
       );
-      const dateLoaded = getTransactionFieldDate(transaction, "dateLoaded");
+      const dateLoaded = isTransferred(transaction)
+        ? getTransactionTransferredAt(transaction)
+        : getTransactionFieldDate(transaction, "dateLoaded");
       const datePickup = getTransactionFieldDate(transaction, "datePickup");
       const datePaid = getLatestPaymentDate(transaction);
 
       const cellByKey: Record<ExportColumnKey, string | number> = {
         dateReceived: formatDateTime(dateReceived),
-        customer: toPascalCase(transaction.customer?.name || "-"),
+        customer: `${toPascalCase(transaction.customer?.name || "-")}${
+          isTransferred(transaction) ? " (T)" : ""
+        }`,
         kg: getTotalKg(transaction).toFixed(2),
         load: formatSummaryLoadDisplay(transaction),
         price: formatCurrency(
@@ -952,6 +977,7 @@ const TransactionSummary = () => {
               >
                 <MenuItem value="all">All Records</MenuItem>
                 <MenuItem value="pending">Pending</MenuItem>
+                <MenuItem value="transferred">Transferred</MenuItem>
                 <MenuItem value="pickup">Pickup</MenuItem>
                 <MenuItem value="not-pickup">Not picked up</MenuItem>
                 <MenuItem value="with-balance">With balance</MenuItem>
@@ -1231,8 +1257,27 @@ const TransactionSummary = () => {
                     )}
                   </TableCell>
                   <TableCell>
-                    {formatDateTime(
-                      getTransactionFieldDate(transaction, "dateLoaded"),
+                    {isTransferred(transaction) ? (
+                      <Stack
+                        direction="row"
+                        spacing={0.5}
+                        alignItems="center"
+                      >
+                        <Tooltip title="Transferred">
+                          <SwapHorizIcon
+                            sx={{ fontSize: 18, color: "warning.main" }}
+                          />
+                        </Tooltip>
+                        <span>
+                          {formatDateTime(
+                            getTransactionTransferredAt(transaction),
+                          )}
+                        </span>
+                      </Stack>
+                    ) : (
+                      formatDateTime(
+                        getTransactionFieldDate(transaction, "dateLoaded"),
+                      )
                     )}
                   </TableCell>
                   <TableCell>
@@ -1392,6 +1437,10 @@ const TransactionSummary = () => {
                 String(filterSummary.distinctCustomers),
               ],
               ["Total loads", formatAmount(filterSummary.totalLoads)],
+              [
+                "Total transferred loads",
+                formatAmount(filterSummary.transferredLoads),
+              ],
               ["Total kg", filterSummary.totalKg.toFixed(2)],
               ["Total price", formatCurrency(filterSummary.totalPrice)],
               ["Total discount", formatCurrency(filterSummary.totalDiscount)],

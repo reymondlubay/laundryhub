@@ -28,6 +28,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import HistoryIcon from "@mui/icons-material/History";
 import PaymentsIcon from "@mui/icons-material/Payments";
 import Inventory2Icon from "@mui/icons-material/Inventory2";
+import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import { DateTimePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -45,6 +46,10 @@ import { themeQuartz } from "ag-grid-community";
 import { useThemeContext } from "../../../components/ThemeContext/ThemeContext";
 import transactionService from "../../../services/transactionService";
 import type { Transaction } from "../../../services/transactionService";
+import {
+  getTransactionTransferredAt,
+  isTransactionTransferred,
+} from "../../../utils/transactionTransfer";
 import type { Payment } from "../../../services/apiTypes";
 import { PaymentModal } from "../../../components/Payment/PaymentModal";
 import userService from "../../../services/userService";
@@ -113,6 +118,8 @@ interface FlatTransactionRow {
   isFirstRow: boolean;
   isLastRow: boolean;
   hasDateLoaded: boolean;
+  isTransferred: boolean;
+  dateTransferred: string | null;
   hasDatePickup: boolean;
   isFullyPickedUp: boolean;
   hasPartialPickup: boolean;
@@ -406,6 +413,8 @@ function flattenTransactionRows(
   const estimatedPickup = tx.estimatedPickup || tx.estimatedpickup || null;
   const datePickup = tx.datePickup || tx.datepickup || null;
   const hasDateLoaded = Boolean(dateLoaded);
+  const isTransferred = isTransactionTransferred(transaction);
+  const dateTransferred = getTransactionTransferredAt(transaction) || null;
   const hasEstimatedPickup =
     Boolean(estimatedPickup) &&
     dayjs(estimatedPickup).isValid() &&
@@ -505,6 +514,8 @@ function flattenTransactionRows(
         isFirstRow: true,
         isLastRow: true,
         hasDateLoaded,
+        isTransferred,
+        dateTransferred,
         hasEstimatedPickup,
         hasDatePickup,
         isFullyPickedUp: fullyPickedUp,
@@ -555,6 +566,8 @@ function flattenTransactionRows(
       isFirstRow: true,
       isLastRow: true,
       hasDateLoaded,
+      isTransferred,
+      dateTransferred,
       hasEstimatedPickup,
       hasDatePickup,
       isFullyPickedUp: fullyPickedUp,
@@ -831,7 +844,11 @@ function TransactionTableInner({
 
   const handleOpenMarkModal = useCallback(
     (transaction: Transaction, type: "loaded" | "pickup") => {
-      if (type === "pickup" && !isTransactionLoaded(transaction)) {
+      if (
+        type === "pickup" &&
+        !isTransactionLoaded(transaction) &&
+        !isTransactionTransferred(transaction)
+      ) {
         setNotLoadedDialogOpen(true);
         return;
       }
@@ -850,7 +867,10 @@ function TransactionTableInner({
 
   const handlePickupClick = useCallback(
     (transaction: Transaction) => {
-      if (!isTransactionLoaded(transaction)) {
+      if (
+        !isTransactionLoaded(transaction) &&
+        !isTransactionTransferred(transaction)
+      ) {
         setNotLoadedDialogOpen(true);
         return;
       }
@@ -975,7 +995,10 @@ function TransactionTableInner({
         transactionUpdate.dateLoaded = toApiDateTimeString(markDateTime);
         transactionUpdate.estimatedPickup = null;
       } else {
-        if (!isTransactionLoaded(selectedTransactionForMark)) {
+        if (
+          !isTransactionLoaded(selectedTransactionForMark) &&
+          !isTransactionTransferred(selectedTransactionForMark)
+        ) {
           handleCloseMarkModal();
           setNotLoadedDialogOpen(true);
           return;
@@ -2043,6 +2066,7 @@ function TransactionTableInner({
 
           const payDisabled = isAddPaymentDisabled(params.data);
           const loadDisabled = Boolean(params.data?.hasDateLoaded);
+          const transferred = Boolean(params.data?.isTransferred);
           const pickupDisabled = Boolean(params.data?.isFullyPickedUp);
 
           return (
@@ -2054,29 +2078,53 @@ function TransactionTableInner({
               alignContent="center"
               sx={{ width: "100%", flexWrap: "nowrap" }}
             >
-              <Tooltip
-                title={loadDisabled ? "Already loaded" : "Mark as loaded"}
-              >
-                <span>
-                  <IconButton
-                    aria-label="mark-loaded"
-                    size="small"
-                    color="secondary"
-                    disabled={loadDisabled}
-                    sx={TX_ACTION_ICON_BUTTON_SX}
-                    onClick={() => {
-                      const transaction = transactions.find(
-                        (t) => t.id === params.data?.transactionId,
-                      );
-                      if (transaction) {
-                        handleOpenMarkModal(transaction, "loaded");
-                      }
+              {transferred ? (
+                <Tooltip
+                  title={
+                    params.data?.dateTransferred &&
+                    dayjs(params.data.dateTransferred).isValid()
+                      ? `Transferred ${dayjs(params.data.dateTransferred).format("MM-DD-YY h:mm A")}`
+                      : "Transferred"
+                  }
+                >
+                  <Box
+                    aria-label="transferred"
+                    sx={{
+                      ...TX_ACTION_ICON_BUTTON_SX,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "warning.main",
                     }}
                   >
-                    <Inventory2Icon fontSize="inherit" />
-                  </IconButton>
-                </span>
-              </Tooltip>
+                    <SwapHorizIcon fontSize="inherit" />
+                  </Box>
+                </Tooltip>
+              ) : (
+                <Tooltip
+                  title={loadDisabled ? "Already loaded" : "Mark as loaded"}
+                >
+                  <span>
+                    <IconButton
+                      aria-label="mark-loaded"
+                      size="small"
+                      color="secondary"
+                      disabled={loadDisabled}
+                      sx={TX_ACTION_ICON_BUTTON_SX}
+                      onClick={() => {
+                        const transaction = transactions.find(
+                          (t) => t.id === params.data?.transactionId,
+                        );
+                        if (transaction) {
+                          handleOpenMarkModal(transaction, "loaded");
+                        }
+                      }}
+                    >
+                      <Inventory2Icon fontSize="inherit" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
 
               <Tooltip
                 title={
