@@ -860,8 +860,7 @@ const TransactionSummary = () => {
         datePickup: formatDateTime(datePickup),
         rackLocation: (() => {
           const loc = getTransactionRackLocation(transaction);
-          if (loc == null) return "";
-          return `${loc} (${rackLocationTitle(loc)})`;
+          return loc == null ? "" : String(loc);
         })(),
       };
 
