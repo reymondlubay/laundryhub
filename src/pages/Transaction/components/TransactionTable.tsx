@@ -37,10 +37,10 @@ import {
   RACK_LOCATION_COLUMN_HEADER,
   RACK_LOCATION_FIELD,
   RACK_LOCATION_HINT,
-  RACK_LOCATION_REQUIRES_LOADED_MESSAGE,
   RACK_LOCATION_UNSET_LABEL,
   RACK_LOCATION_VALUES,
-  canAssignTransactionRackLocation,
+  canEditTransactionRackLocation,
+  getTransactionRackLocationEditBlockMessage,
   parseRackLocation,
   rackLocationTitle,
   type RackLocation,
@@ -185,6 +185,7 @@ type RackLocationCellProps = {
   transaction?: Transaction;
   saving: boolean;
   canEdit: boolean;
+  editBlockMessage?: string;
   onChange: (
     transactionId: string,
     rackLocation: RackLocation | null,
@@ -197,6 +198,7 @@ function RackLocationCell({
   transaction,
   saving,
   canEdit,
+  editBlockMessage,
   onChange,
 }: RackLocationCellProps) {
   const parsed = parseRackLocation(value);
@@ -284,7 +286,7 @@ function RackLocationCell({
 
   if (!canEdit && transaction) {
     return (
-      <Tooltip title={RACK_LOCATION_REQUIRES_LOADED_MESSAGE} arrow>
+      <Tooltip title={editBlockMessage ?? ""} arrow>
         <span style={{ width: "100%", display: "block" }}>{selectControl}</span>
       </Tooltip>
     );
@@ -1243,10 +1245,10 @@ function TransactionTableInner({
       const tx = transactionById.get(transactionId);
       if (!tx) return;
 
-      if (rackLocation != null && !canAssignTransactionRackLocation(tx)) {
+      if (!canEditTransactionRackLocation(tx)) {
         onToast?.({
           severity: "warning",
-          message: RACK_LOCATION_REQUIRES_LOADED_MESSAGE,
+          message: getTransactionRackLocationEditBlockMessage(tx),
         });
         return;
       }
@@ -2182,8 +2184,13 @@ function TransactionTableInner({
               saving={rackLocationSavingId === transactionId}
               canEdit={
                 transaction
-                  ? canAssignTransactionRackLocation(transaction)
+                  ? canEditTransactionRackLocation(transaction)
                   : false
+              }
+              editBlockMessage={
+                transaction
+                  ? getTransactionRackLocationEditBlockMessage(transaction)
+                  : undefined
               }
               onChange={handleRackLocationChange}
             />
