@@ -62,7 +62,7 @@ export const hasTransactionRackLocation = (
   transaction: Transaction | null | undefined,
 ): boolean => {
   if (!transaction) return false;
-  const row = transaction as Record<string, unknown>;
+  const row = transaction as unknown as Record<string, unknown>;
   return parseRackLocation(row.rackLocation ?? row.racklocation) != null;
 };
 
