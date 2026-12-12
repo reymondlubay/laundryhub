@@ -33,6 +33,16 @@ import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import { DateTimePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs, { type Dayjs } from "dayjs";
+import {
+  RACK_LOCATION_COLUMN_HEADER,
+  RACK_LOCATION_FIELD,
+  RACK_LOCATION_HINT,
+  RACK_LOCATION_UNSET_LABEL,
+  RACK_LOCATION_VALUES,
+  parseRackLocation,
+  rackLocationTitle,
+  type RackLocation,
+} from "../../../constants/rackLocation";
 import { toApiDateTimeString } from "../../../utils/dateTimeApi";
 import { ignoreBackdropClose } from "../../../utils/muiDialogClose";
 
@@ -146,6 +156,7 @@ interface FlatTransactionRow {
   paymentHistory: string[];
   datePaid: string | null;
   datePickup: string | null;
+  rackLocation: number | null;
   notes: string;
   whitePrice: number;
   fabconQty: number;
@@ -164,6 +175,107 @@ interface FlatTransactionRow {
     loads: number;
     nickname?: string;
   }>;
+}
+
+type RackLocationCellProps = {
+  transactionId: string;
+  value: number | null;
+  transaction?: Transaction;
+  saving: boolean;
+  onChange: (
+    transactionId: string,
+    rackLocation: RackLocation | null,
+  ) => void;
+};
+
+function RackLocationCell({
+  transactionId,
+  value,
+  transaction,
+  saving,
+  onChange,
+}: RackLocationCellProps) {
+  const parsed = parseRackLocation(value);
+  const selectValue = parsed == null ? "" : String(parsed);
+
+  return (
+    <FormControl
+      size="small"
+      fullWidth
+      sx={{ minWidth: 0, position: "relative" }}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <Select
+        displayEmpty
+        value={selectValue}
+        disabled={saving || !transaction}
+        onChange={(e) => {
+          const raw = String(e.target.value);
+          const next =
+            raw === "" ? null : (Number(raw) as RackLocation);
+          onChange(transactionId, next);
+        }}
+        MenuProps={{
+          disableScrollLock: true,
+          PaperProps: { sx: { maxHeight: 280 } },
+        }}
+        renderValue={(selected) => {
+          if (!selected) {
+            return (
+              <Typography
+                component="span"
+                variant="body2"
+                color="text.secondary"
+                sx={{ fontSize: "inherit" }}
+              >
+                —
+              </Typography>
+            );
+          }
+          return selected;
+        }}
+        sx={{
+          fontSize: "0.875rem",
+          bgcolor: "background.paper",
+          "& .MuiSelect-select": {
+            py: 0.35,
+            px: 0.5,
+            textAlign: "center",
+            minHeight: "unset",
+          },
+          "& .MuiOutlinedInput-notchedOutline": {
+            borderColor: "divider",
+          },
+        }}
+      >
+        <MenuItem value="">
+          <em>{RACK_LOCATION_UNSET_LABEL}</em>
+        </MenuItem>
+        {RACK_LOCATION_VALUES.map((location) => (
+          <MenuItem
+            key={location}
+            value={String(location)}
+            title={rackLocationTitle(location)}
+          >
+            {location}
+          </MenuItem>
+        ))}
+      </Select>
+      {saving ? (
+        <CircularProgress
+          size={14}
+          sx={{
+            position: "absolute",
+            right: 22,
+            top: "50%",
+            mt: "-7px",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </FormControl>
+  );
 }
 
 /** Shared layout so Customer, KG, and Load rows line up for multi-load cells. */
@@ -464,6 +576,11 @@ function flattenTransactionRows(
     "colorSafeQty",
   );
   const discount = getTransactionDiscount(transaction);
+  const rackLocation = parseRackLocation(
+    txRecord.rackLocation !== undefined
+      ? txRecord.rackLocation
+      : txRecord.racklocation,
+  );
   const totalPrice = getTransactionAmountDue(
     { ...transaction, loadDetails },
     addonsPricing,
@@ -541,6 +658,7 @@ function flattenTransactionRows(
         paymentHistory,
         datePaid,
         datePickup,
+        rackLocation,
         notes: transaction.notes || "-",
         whitePrice,
         fabconQty,
@@ -593,6 +711,7 @@ function flattenTransactionRows(
       paymentHistory,
       datePaid,
       datePickup,
+      rackLocation,
       notes: transaction.notes || "-",
       whitePrice,
       fabconQty,
@@ -672,6 +791,17 @@ function TransactionTableInner({
   const [highlightTransactionId, setHighlightTransactionId] = useState<
     string | null
   >(null);
+  const [rackLocationSavingId, setRackLocationSavingId] = useState<
+    string | null
+  >(null);
+
+  const transactionById = useMemo(() => {
+    const map = new Map<string, Transaction>();
+    for (const tx of transactions) {
+      map.set(tx.id, tx);
+    }
+    return map;
+  }, [transactions]);
 
   const flashTransactionHighlight = useCallback((transactionId: string) => {
     setHighlightTransactionId(transactionId);
@@ -1092,6 +1222,43 @@ function TransactionTableInner({
     releaseBy,
     selectedTransactionForMark,
   ]);
+
+  const handleRackLocationChange = useCallback(
+    async (transactionId: string, rackLocation: RackLocation | null) => {
+      const tx = transactionById.get(transactionId);
+      if (!tx) return;
+
+      const current = parseRackLocation(tx.rackLocation);
+      if (rackLocation === current) return;
+
+      setRackLocationSavingId(transactionId);
+      try {
+        const updated = await transactionService.update(
+          transactionId,
+          { [RACK_LOCATION_FIELD]: rackLocation },
+          tx,
+        );
+        onTransactionSynced?.(updated);
+        flashTransactionHighlight(transactionId);
+      } catch (err: unknown) {
+        onToast?.({
+          severity: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Failed to update rack location",
+        });
+      } finally {
+        setRackLocationSavingId(null);
+      }
+    },
+    [
+      flashTransactionHighlight,
+      onToast,
+      onTransactionSynced,
+      transactionById,
+    ],
+  );
 
   React.useEffect(() => {
     const loadPricing = async () => {
@@ -1973,6 +2140,28 @@ function TransactionTableInner({
         },
       },
       {
+        headerName: RACK_LOCATION_COLUMN_HEADER,
+        field: "rackLocation",
+        headerTooltip: RACK_LOCATION_HINT,
+        sortable: false,
+        width: 96,
+        cellClass: "tx-cell-center tx-rack-location-cell",
+        suppressMovable: true,
+        cellRenderer: (params: ICellRendererParams<FlatTransactionRow>) => {
+          if (!params.data?.isFirstRow) return "";
+          const transactionId = params.data.transactionId;
+          return (
+            <RackLocationCell
+              transactionId={transactionId}
+              value={params.data.rackLocation}
+              transaction={transactionById.get(transactionId)}
+              saving={rackLocationSavingId === transactionId}
+              onChange={handleRackLocationChange}
+            />
+          );
+        },
+      },
+      {
         headerName: "Notes",
         field: "notes",
         sortable: false,
@@ -2231,7 +2420,10 @@ function TransactionTableInner({
       handleOpenMarkModal,
       handlePickupClick,
       handleOpenPaymentModal,
+      handleRackLocationChange,
       onEditTransaction,
+      rackLocationSavingId,
+      transactionById,
       transactions,
       handleDeleteTransactionClick,
     ],
