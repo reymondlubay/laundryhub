@@ -3,6 +3,7 @@ import type { Transaction } from "../services/transactionService";
 import type { AddonsPricing } from "../services/addonsPricingService";
 import { toPascalCase } from "./stringUtils";
 import { getTransactionAmountDue } from "./pricing";
+import { getTransactionNoteDetailLines } from "./transactionNoteDetails";
 
 export interface TransactionListRow {
   id: string;
@@ -79,6 +80,108 @@ export const buildTransactionListRow = (
     datePickup: tx.datePickup || tx.datepickup || null,
     deletedDate: deletedDateRaw,
   };
+};
+
+export interface CustomerHistoryLoadLine {
+  loadType: string;
+  kg: number;
+  loads: number;
+  nickname?: string;
+}
+
+export interface CustomerTransactionHistoryRow extends TransactionListRow {
+  loadLines: CustomerHistoryLoadLine[];
+  noteDetails: string[];
+}
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+export function toMixedFraction(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  if (Number.isInteger(value)) return String(value);
+
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  const whole = Math.floor(abs);
+  const frac = abs - whole;
+
+  const candidates = [2, 4, 8, 16];
+  let best: { num: number; den: number; err: number } | null = null;
+
+  for (const den of candidates) {
+    const num = Math.round(frac * den);
+    const err = Math.abs(frac - num / den);
+    if (best == null || err < best.err) best = { num, den, err };
+  }
+
+  if (!best) return `${value}`;
+
+  if (best.num === best.den) {
+    return `${sign}${whole + 1}`;
+  }
+
+  if (best.num === 0 || best.err > 1e-6) {
+    return `${sign}${whole}`;
+  }
+
+  const g = gcd(best.num, best.den);
+  const num = best.num / g;
+  const den = best.den / g;
+
+  if (whole === 0) return `${sign}${num}/${den}`;
+  return `${sign}${whole} ${num}/${den}`;
+}
+
+export const formatTransactionDateReceivedParts = (
+  value: string | null | undefined,
+): { date: string; time: string } | null => {
+  if (!value) return null;
+  const d = dayjs(value);
+  if (!d.isValid()) return null;
+  return { date: d.format("MM-DD-YY"), time: d.format("h:mm A") };
+};
+
+export const buildCustomerTransactionHistoryRow = (
+  transaction: Transaction,
+  addonsPricing: AddonsPricing,
+): CustomerTransactionHistoryRow => {
+  const base = buildTransactionListRow(transaction, addonsPricing);
+  const loadDetails = transaction.loadDetails || [];
+  const loadLines: CustomerHistoryLoadLine[] =
+    loadDetails.length === 0
+      ? []
+      : loadDetails.map((load) => ({
+          loadType: load.type || "Load",
+          kg: Number(load.kg || 0),
+          loads: Number(load.loads || 0),
+          nickname: load.nickname || "",
+        }));
+
+  const txRecord = transaction as unknown as Record<string, unknown>;
+  const noteDetails = getTransactionNoteDetailLines({
+    notes: transaction.notes,
+    isDelivered: transaction.isDelivered,
+    whitePrice: txRecord.whitePrice as number | undefined,
+    fabconQty: txRecord.fabconQty as number | undefined,
+    detergentQty: txRecord.detergentQty as number | undefined,
+    colorSafeQty: txRecord.colorSafeQty as number | undefined,
+    whiteprice: txRecord.whiteprice as number | undefined,
+    fabconqty: txRecord.fabconqty as number | undefined,
+    detergentqty: txRecord.detergentqty as number | undefined,
+    colorsafeqty: txRecord.colorsafeqty as number | undefined,
+    isdelivered: txRecord.isdelivered as boolean | undefined,
+  });
+
+  return { ...base, loadLines, noteDetails };
 };
 
 export const formatTransactionListCell = (

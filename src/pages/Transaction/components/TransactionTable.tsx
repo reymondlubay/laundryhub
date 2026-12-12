@@ -50,7 +50,11 @@ import { ignoreBackdropClose } from "../../../utils/muiDialogClose";
 
 import { AgGridReact } from "ag-grid-react";
 import { colorSchemeDark, colorSchemeLightWarm } from "ag-grid-community";
-import type { ColDef, ICellRendererParams } from "ag-grid-community";
+import type {
+  CellDoubleClickedEvent,
+  ColDef,
+  ICellRendererParams,
+} from "ag-grid-community";
 import { toPascalCase } from "../../../utils/stringUtils";
 import { ModuleRegistry, AllCommunityModule } from "ag-grid-community";
 import { themeQuartz } from "ag-grid-community";
@@ -111,8 +115,10 @@ import {
 import {
   buildCarriedPreviousBalanceByTransactionId,
   formatPreviousBalanceDateTime,
+  getCustomerId,
   type PreviousBalanceItem,
 } from "../../../utils/customerPreviousBalance";
+import CustomerHistoricalRecordsDrawer from "./CustomerHistoricalRecordsDrawer";
 import "./TransactionTable.css";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
@@ -146,6 +152,7 @@ interface FlatTransactionRow {
   dateLoaded: string | null;
   estimatedPickup: string | null;
   customer: string;
+  customerId: string;
   loadType: string;
   kg: number;
   loads: number;
@@ -560,6 +567,7 @@ function flattenTransactionRows(
       ?.loadsCount ?? 0;
   const pickupHistoryLines = getPickupHistoryLines(transaction);
   const customerName = toPascalCase(transaction.customer?.name || "Unknown");
+  const customerId = getCustomerId(transaction);
   const customerAddress = transaction.customer?.address?.trim() || "";
 
   const loadDetails = transaction.loadDetails || [];
@@ -664,6 +672,7 @@ function flattenTransactionRows(
         dateLoaded,
         estimatedPickup,
         customer: customerName,
+        customerId,
         loadType: "",
         kg: totalKg,
         loads: totalLoads,
@@ -717,6 +726,7 @@ function flattenTransactionRows(
       dateLoaded,
       estimatedPickup,
       customer: customerName,
+      customerId,
       loadType: first.loadType,
       kg: first.kg,
       loads: totalLoadsCount,
@@ -811,6 +821,10 @@ function TransactionTableInner({
   const [rackLocationSavingId, setRackLocationSavingId] = useState<
     string | null
   >(null);
+  const [customerHistoryDrawer, setCustomerHistoryDrawer] = useState<{
+    customerId: string;
+    customerName: string;
+  } | null>(null);
 
   const transactionById = useMemo(() => {
     const map = new Map<string, Transaction>();
@@ -884,6 +898,26 @@ function TransactionTableInner({
     setDeleteError(null);
     setDeleteTransactionId(transactionId);
   }, []);
+
+  const openCustomerHistoryDrawer = useCallback((data: FlatTransactionRow) => {
+    if (!data.isFirstRow || !data.dateReceived) return;
+    const customerId = data.customerId?.trim();
+    if (!customerId) return;
+    setCustomerHistoryDrawer({
+      customerId,
+      customerName: data.customer || "Customer",
+    });
+  }, []);
+
+  const handleCellDoubleClicked = useCallback(
+    (event: CellDoubleClickedEvent<FlatTransactionRow>) => {
+      if (event.colDef.field !== "dateReceived") return;
+      const data = event.data;
+      if (!data) return;
+      openCustomerHistoryDrawer(data);
+    },
+    [openCustomerHistoryDrawer],
+  );
 
   const handleDeleteTransactionConfirm = useCallback(
     async (deleteReason: DeleteReason) => {
@@ -1339,13 +1373,18 @@ function TransactionTableInner({
         headerName: "Date Received",
         field: "dateReceived",
         width: 140,
-        cellClass: "tx-cell-center",
+        cellClass: "tx-cell-center tx-date-received-cell",
 
         sortable: false,
         suppressMovable: true,
         cellRenderer: (params: ICellRendererParams<FlatTransactionRow>) =>
           params.data?.isFirstRow && params.value ? (
             <Box
+              title="Double-click for customer history (2 yrs)"
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                if (params.data) openCustomerHistoryDrawer(params.data);
+              }}
               sx={{
                 ...getStatusCellStyle(params.data),
                 display: "flex",
@@ -1358,6 +1397,7 @@ function TransactionTableInner({
                 lineHeight: 1.5,
                 borderRadius: 0,
                 textAlign: "center",
+                cursor: "pointer",
               }}
             >
               <span>{dayjs(params.value).format("MM-DD-YY")}</span>
@@ -2462,6 +2502,7 @@ function TransactionTableInner({
       transactionById,
       transactions,
       handleDeleteTransactionClick,
+      openCustomerHistoryDrawer,
     ],
   );
 
@@ -2581,6 +2622,7 @@ function TransactionTableInner({
             onGridReady={(params) => {
               gridApiRef.current = params.api;
             }}
+            onCellDoubleClicked={handleCellDoubleClicked}
           />
         )}
       </div>
@@ -2935,6 +2977,13 @@ function TransactionTableInner({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <CustomerHistoricalRecordsDrawer
+        open={Boolean(customerHistoryDrawer)}
+        customerId={customerHistoryDrawer?.customerId ?? null}
+        customerName={customerHistoryDrawer?.customerName ?? "Customer"}
+        onClose={() => setCustomerHistoryDrawer(null)}
+      />
 
       <TransactionDeleteDialog
         open={Boolean(deleteTransactionId)}
