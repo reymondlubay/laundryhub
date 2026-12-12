@@ -166,3 +166,46 @@ export const computeReceivablesBeforeMonth = (input: {
 
   return total;
 };
+
+export type UnpaidReceivableRow = {
+  transaction: Transaction;
+  /** Total amount due for the job. */
+  amountDue: number;
+  paid: number;
+  /** Remaining unpaid balance (counts toward receivables). */
+  balance: number;
+};
+
+/** Active jobs with a remaining unpaid balance, oldest received first. */
+export const listUnpaidReceivableTransactions = (input: {
+  transactions: Transaction[];
+  addonsPricing: AddonsPricing;
+}): UnpaidReceivableRow[] => {
+  const rows: UnpaidReceivableRow[] = [];
+
+  for (const transaction of input.transactions) {
+    const legacy = transaction as TransactionLegacy & { isdeleted?: boolean };
+    if (transaction.isDeleted || legacy.isdeleted) continue;
+
+    const amountDue = getTransactionPrice(transaction, input.addonsPricing);
+    const paid = (transaction.paymentDetails || []).reduce(
+      (sum, payment) => sum + toNumber(payment.amount),
+      0,
+    );
+    const balance = Math.max(0, amountDue - paid);
+    if (balance <= 0) continue;
+
+    rows.push({ transaction, amountDue, paid, balance });
+  }
+
+  rows.sort((a, b) => {
+    const aDate = dayjs(getDateReceived(a.transaction));
+    const bDate = dayjs(getDateReceived(b.transaction));
+    if (!aDate.isValid() && !bDate.isValid()) return 0;
+    if (!aDate.isValid()) return 1;
+    if (!bDate.isValid()) return -1;
+    return aDate.valueOf() - bDate.valueOf();
+  });
+
+  return rows;
+};

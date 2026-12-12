@@ -1,3 +1,4 @@
+import { parseRackLocation } from "../constants/rackLocation";
 import type { Transaction } from "../services/transactionService";
 import { isTransactionTransferred } from "./transactionTransfer";
 
@@ -64,5 +65,8 @@ export const normalizeTransactionRow = (
       "colorSafeUnitPrice",
     ),
     isTransferred: isTransactionTransferred(row),
+    rackLocation: parseRackLocation(
+      row.rackLocation !== undefined ? row.rackLocation : row.racklocation,
+    ),
   };
 };

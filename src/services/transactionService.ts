@@ -2,6 +2,7 @@ import axiosClient from "./axiosClient";
 import API_ROUTES from "../constants/apiRoutes";
 import { API_ERRORS } from "../constants/messages";
 import { toBackendPaymentMode } from "../constants/payment";
+import type { RackLocation } from "../constants/rackLocation";
 import { normalizeTransactionRow } from "../utils/normalizeTransaction";
 
 export interface LoadDetail {
@@ -80,6 +81,8 @@ export interface Transaction {
   detergentUnitPrice?: number;
   colorSafeUnitPrice?: number;
   isDelivered: boolean;
+  /** Folded-laundry rack. Null until placed. 0 is the floor; 1–4 are the layers. */
+  rackLocation?: RackLocation | null;
   isTransferred?: boolean;
   dateTransferred?: string;
   receivedBy?: string;
@@ -102,6 +105,7 @@ export interface CreateTransactionRequest {
   estimatedPickup?: string | null;
   datePickup?: string | null;
   isDelivered?: boolean;
+  rackLocation?: RackLocation | null;
   isTransferred?: boolean;
   whitePrice?: number;
   fabconQty?: number;
@@ -339,6 +343,7 @@ export interface UpdateTransactionRequest {
   customerId?: string;
   dateReceived?: string;
   isDelivered?: boolean;
+  rackLocation?: RackLocation | null;
   isTransferred?: boolean;
   dateLoaded?: string | null;
   estimatedPickup?: string | null;

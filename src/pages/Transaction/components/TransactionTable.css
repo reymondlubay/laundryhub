@@ -122,6 +122,12 @@
   background-color: rgba(255, 152, 0, 0.09);
 }
 
+.transaction-grouped-grid .ag-cell.tx-rack-location-cell,
+.transaction-grouped-grid .ag-cell.tx-rack-location-cell .ag-cell-wrapper,
+.transaction-grouped-grid .ag-cell.tx-rack-location-cell .ag-cell-value {
+  overflow: visible;
+}
+
 .transaction-grouped-grid.tx-grid-dark .ag-cell.tx-date-paid-cell {
   background-color: rgba(255, 152, 0, 0.12);
 }
