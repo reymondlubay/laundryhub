@@ -68,6 +68,12 @@ import {
   isFullyPickedUp,
 } from "../../utils/transactionPickup";
 import { usePaginatedTableScroll } from "../../hooks/usePaginatedTableScroll";
+import {
+  parseRackLocation,
+  rackLocationTitle,
+  RACK_LOCATION_COLUMN_HEADER,
+  type RackLocation,
+} from "../../constants/rackLocation";
 
 type TransactionWithLegacyFields = Transaction & {
   customerid?: string;
@@ -106,6 +112,20 @@ const getTransactionFieldDate = (
   return transaction.datePickup || tx.datepickup;
 };
 
+const getTransactionRackLocation = (
+  transaction: Transaction,
+): RackLocation | null => {
+  const tx = transaction as TransactionWithLegacyFields & {
+    racklocation?: number | null;
+  };
+  return parseRackLocation(transaction.rackLocation ?? tx.racklocation);
+};
+
+const formatSummaryRackLocation = (transaction: Transaction): string => {
+  const loc = getTransactionRackLocation(transaction);
+  return loc == null ? "—" : String(loc);
+};
+
 type RecordTypeFilter =
   | "all"
   | "pending"
@@ -126,7 +146,8 @@ type ExportColumnKey =
   | "price"
   | "dateLoaded"
   | "datePaid"
-  | "datePickup";
+  | "datePickup"
+  | "rackLocation";
 
 const EXPORT_COLUMNS: Array<{ key: ExportColumnKey; label: string }> = [
   { key: "dateReceived", label: "Date Received" },
@@ -137,6 +158,7 @@ const EXPORT_COLUMNS: Array<{ key: ExportColumnKey; label: string }> = [
   { key: "dateLoaded", label: "Date Loaded" },
   { key: "datePaid", label: "Date Paid (Latest)" },
   { key: "datePickup", label: "Date Pickup" },
+  { key: "rackLocation", label: RACK_LOCATION_COLUMN_HEADER },
 ];
 
 const DEFAULT_EXPORT_COLUMNS: Record<ExportColumnKey, boolean> =
@@ -699,6 +721,10 @@ const TransactionSummary = () => {
           return dateValue(getLatestPaymentDate(transaction));
         case "datePickup":
           return dateValue(getTransactionFieldDate(transaction, "datePickup"));
+        case "rackLocation": {
+          const loc = getTransactionRackLocation(transaction);
+          return loc == null ? -1 : loc;
+        }
         default:
           return 0;
       }
@@ -832,6 +858,11 @@ const TransactionSummary = () => {
         dateLoaded: formatDateTime(dateLoaded),
         datePaid: datePaid ? formatDateTime(datePaid) : "-",
         datePickup: formatDateTime(datePickup),
+        rackLocation: (() => {
+          const loc = getTransactionRackLocation(transaction);
+          if (loc == null) return "";
+          return `${loc} (${rackLocationTitle(loc)})`;
+        })(),
       };
 
       return selectedColumns.map((col) => cellByKey[col.key]);
@@ -1226,6 +1257,22 @@ const TransactionSummary = () => {
                     Date Pickup
                   </TableSortLabel>
                 </TableCell>
+                <TableCell
+                  sx={{ fontWeight: 600 }}
+                  sortDirection={
+                    sortColumn === "rackLocation" ? sortDirection : false
+                  }
+                >
+                  <TableSortLabel
+                    active={sortColumn === "rackLocation"}
+                    direction={
+                      sortColumn === "rackLocation" ? sortDirection : "asc"
+                    }
+                    onClick={() => handleSort("rackLocation")}
+                  >
+                    {RACK_LOCATION_COLUMN_HEADER}
+                  </TableSortLabel>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -1392,6 +1439,18 @@ const TransactionSummary = () => {
                     {formatDateTime(
                       getTransactionFieldDate(transaction, "datePickup"),
                     )}
+                  </TableCell>
+                  <TableCell align="center">
+                    {(() => {
+                      const loc = getTransactionRackLocation(transaction);
+                      const label = formatSummaryRackLocation(transaction);
+                      if (loc == null) return label;
+                      return (
+                        <Tooltip title={rackLocationTitle(loc)} arrow>
+                          <span>{label}</span>
+                        </Tooltip>
+                      );
+                    })()}
                   </TableCell>
                 </TableRow>
               ))}

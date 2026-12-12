@@ -37,8 +37,10 @@ import {
   RACK_LOCATION_COLUMN_HEADER,
   RACK_LOCATION_FIELD,
   RACK_LOCATION_HINT,
+  RACK_LOCATION_REQUIRES_LOADED_MESSAGE,
   RACK_LOCATION_UNSET_LABEL,
   RACK_LOCATION_VALUES,
+  canAssignTransactionRackLocation,
   parseRackLocation,
   rackLocationTitle,
   type RackLocation,
@@ -182,6 +184,7 @@ type RackLocationCellProps = {
   value: number | null;
   transaction?: Transaction;
   saving: boolean;
+  canEdit: boolean;
   onChange: (
     transactionId: string,
     rackLocation: RackLocation | null,
@@ -193,12 +196,14 @@ function RackLocationCell({
   value,
   transaction,
   saving,
+  canEdit,
   onChange,
 }: RackLocationCellProps) {
   const parsed = parseRackLocation(value);
   const selectValue = parsed == null ? "" : String(parsed);
+  const disabled = saving || !transaction || !canEdit;
 
-  return (
+  const selectControl = (
     <FormControl
       size="small"
       fullWidth
@@ -209,7 +214,7 @@ function RackLocationCell({
       <Select
         displayEmpty
         value={selectValue}
-        disabled={saving || !transaction}
+        disabled={disabled}
         onChange={(e) => {
           const raw = String(e.target.value);
           const next =
@@ -276,6 +281,16 @@ function RackLocationCell({
       ) : null}
     </FormControl>
   );
+
+  if (!canEdit && transaction) {
+    return (
+      <Tooltip title={RACK_LOCATION_REQUIRES_LOADED_MESSAGE} arrow>
+        <span style={{ width: "100%", display: "block" }}>{selectControl}</span>
+      </Tooltip>
+    );
+  }
+
+  return selectControl;
 }
 
 /** Shared layout so Customer, KG, and Load rows line up for multi-load cells. */
@@ -1228,6 +1243,14 @@ function TransactionTableInner({
       const tx = transactionById.get(transactionId);
       if (!tx) return;
 
+      if (rackLocation != null && !canAssignTransactionRackLocation(tx)) {
+        onToast?.({
+          severity: "warning",
+          message: RACK_LOCATION_REQUIRES_LOADED_MESSAGE,
+        });
+        return;
+      }
+
       const current = parseRackLocation(tx.rackLocation);
       if (rackLocation === current) return;
 
@@ -2150,12 +2173,18 @@ function TransactionTableInner({
         cellRenderer: (params: ICellRendererParams<FlatTransactionRow>) => {
           if (!params.data?.isFirstRow) return "";
           const transactionId = params.data.transactionId;
+          const transaction = transactionById.get(transactionId);
           return (
             <RackLocationCell
               transactionId={transactionId}
               value={params.data.rackLocation}
-              transaction={transactionById.get(transactionId)}
+              transaction={transaction}
               saving={rackLocationSavingId === transactionId}
+              canEdit={
+                transaction
+                  ? canAssignTransactionRackLocation(transaction)
+                  : false
+              }
               onChange={handleRackLocationChange}
             />
           );
