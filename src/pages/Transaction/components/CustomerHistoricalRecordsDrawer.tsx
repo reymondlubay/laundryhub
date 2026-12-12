@@ -18,7 +18,9 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import dayjs from "dayjs";
-import transactionService from "../../../services/transactionService";
+import transactionService, {
+  type Transaction,
+} from "../../../services/transactionService";
 import addonsPricingService, {
   DEFAULT_ADDONS_PRICING,
   type AddonsPricing,
@@ -105,12 +107,13 @@ const CustomerHistoricalRecordsDrawer: React.FC<
 > = ({ open, customerId, customerName, onClose }) => {
   const [addonsPricing, setAddonsPricing] =
     useState<AddonsPricing>(DEFAULT_ADDONS_PRICING);
-  const [rows, setRows] = useState<CustomerTransactionHistoryRow[]>([]);
+  const [historyTransactions, setHistoryTransactions] = useState<
+    Transaction[]
+  >([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [monthlyRank, setMonthlyRank] = useState<CustomerMonthlyLoadRank | null>(
-    null,
-  );
+  const [monthlyRank, setMonthlyRank] =
+    useState<CustomerMonthlyLoadRank | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,7 +132,7 @@ const CustomerHistoricalRecordsDrawer: React.FC<
 
   useEffect(() => {
     if (!open || !customerId) {
-      setRows([]);
+      setHistoryTransactions([]);
       setMonthlyRank(null);
       setError(null);
       setLoading(false);
@@ -148,6 +151,8 @@ const CustomerHistoricalRecordsDrawer: React.FC<
         const monthStart = dayjs().startOf("month").format("YYYY-MM-DD");
         const monthEnd = dayjs().endOf("month").format("YYYY-MM-DD");
 
+        // Customer history is scoped to this customer + 2 years.
+        // Month fetch is scoped to current calendar month only (for rank).
         const [transactions, monthTransactions] = await Promise.all([
           transactionService.getAll({
             customerId,
@@ -160,11 +165,7 @@ const CustomerHistoricalRecordsDrawer: React.FC<
           }),
         ]);
         if (cancelled) return;
-        setRows(
-          transactions.map((tx) =>
-            buildCustomerTransactionHistoryRow(tx, addonsPricing),
-          ),
-        );
+        setHistoryTransactions(transactions);
         setMonthlyRank(
           getCustomerMonthlyLoadRank(monthTransactions, customerId),
         );
@@ -175,7 +176,7 @@ const CustomerHistoricalRecordsDrawer: React.FC<
             ? err.message
             : "Failed to load customer history.";
         setError(message);
-        setRows([]);
+        setHistoryTransactions([]);
         setMonthlyRank(null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -185,7 +186,15 @@ const CustomerHistoricalRecordsDrawer: React.FC<
     return () => {
       cancelled = true;
     };
-  }, [open, customerId, addonsPricing]);
+  }, [open, customerId]);
+
+  const rows = useMemo<CustomerTransactionHistoryRow[]>(
+    () =>
+      historyTransactions.map((tx) =>
+        buildCustomerTransactionHistoryRow(tx, addonsPricing),
+      ),
+    [historyTransactions, addonsPricing],
+  );
 
   const title = useMemo(
     () => `${customerName} Historical records (${HISTORY_YEARS} yrs)`,
@@ -209,7 +218,7 @@ const CustomerHistoricalRecordsDrawer: React.FC<
     const loadsText =
       totalLoads > 0 ? String(totalLoads) : totalLoads === 0 ? "0" : "-";
     const segments = [`KG:${kgText}`, `Loads:${loadsText}`];
-    if (monthlyRank) {
+    if (monthlyRank && monthlyRank.loadsThisMonth > 0) {
       segments.push(
         `Rank ${monthlyRank.rank} customer ${monthlyRank.monthLabel}`,
       );
@@ -324,7 +333,10 @@ const CustomerHistoricalRecordsDrawer: React.FC<
                         <TableCell>
                           <Box sx={STACK_SX}>
                             {lines.map((line, i) => (
-                              <Box key={`${row.id}-type-${i}`} sx={STACK_LINE_SX}>
+                              <Box
+                                key={`${row.id}-type-${i}`}
+                                sx={STACK_LINE_SX}
+                              >
                                 {line.loadType}
                                 {line.nickname ? (
                                   <Box
@@ -357,7 +369,10 @@ const CustomerHistoricalRecordsDrawer: React.FC<
                         <TableCell>
                           <Box sx={STACK_SX}>
                             {lines.map((line, i) => (
-                              <Box key={`${row.id}-load-${i}`} sx={STACK_LINE_SX}>
+                              <Box
+                                key={`${row.id}-load-${i}`}
+                                sx={STACK_LINE_SX}
+                              >
                                 {line.loads || "-"}
                               </Box>
                             ))}
