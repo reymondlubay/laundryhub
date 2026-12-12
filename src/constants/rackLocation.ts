@@ -1,3 +1,8 @@
+import dayjs from "dayjs";
+import type { Transaction } from "../services/transactionService";
+import { isTransactionTransferred } from "../utils/transactionTransfer";
+import { hasAnyPickup } from "../utils/transactionPickup";
+
 /**
  * Where folded laundry is stored.
  * 0 sits on the floor. 1–4 are the four rack layers above it.
@@ -31,6 +36,15 @@ export const RACK_LOCATION_VALUES: readonly RackLocation[] = [
 /** Staff-facing hint. 0 is a real slot (the floor), not "unset". */
 export const RACK_LOCATION_HINT = "0 = floor · 1–4 = rack layers";
 
+export const RACK_LOCATION_REQUIRES_LOADED_MESSAGE =
+  "Rack location can only be set after the transaction is loaded or marked as transferred.";
+
+export const RACK_LOCATION_BLOCK_LOAD_STATE_MESSAGE =
+  "Clear the rack location (Loc) before removing loaded or transferred status.";
+
+export const RACK_LOCATION_LOCKED_AFTER_PICKUP_MESSAGE =
+  "Rack location cannot be changed after the transaction has been released or picked up.";
+
 export const parseRackLocation = (value: unknown): RackLocation | null => {
   if (value === null || value === undefined || value === "") return null;
   const parsed = typeof value === "number" ? value : Number(value);
@@ -42,3 +56,47 @@ export const parseRackLocation = (value: unknown): RackLocation | null => {
 
 export const rackLocationTitle = (value: RackLocation): string =>
   value === RACK_LOCATION.FLOOR ? "Floor" : `Layer ${value}`;
+
+/** Loaded laundry, or transferred (returned) laundry waiting on the rack. */
+export const hasTransactionRackLocation = (
+  transaction: Transaction | null | undefined,
+): boolean => {
+  if (!transaction) return false;
+  const row = transaction as Record<string, unknown>;
+  return parseRackLocation(row.rackLocation ?? row.racklocation) != null;
+};
+
+export const canAssignTransactionRackLocation = (
+  transaction: Transaction,
+): boolean => {
+  if (hasAnyPickup(transaction)) return false;
+  if (isTransactionTransferred(transaction)) return true;
+  const tx = transaction as Transaction & { dateloaded?: string };
+  const dateLoaded = transaction.dateLoaded || tx.dateloaded;
+  if (!dateLoaded) return false;
+  return dayjs(dateLoaded).isValid();
+};
+
+export const canEditTransactionRackLocation = (
+  transaction: Transaction,
+): boolean => canAssignTransactionRackLocation(transaction);
+
+export const getTransactionRackLocationEditBlockMessage = (
+  transaction: Transaction,
+): string => {
+  if (hasAnyPickup(transaction)) {
+    return RACK_LOCATION_LOCKED_AFTER_PICKUP_MESSAGE;
+  }
+  const tx = transaction as Transaction & { dateloaded?: string };
+  const loaded =
+    isTransactionTransferred(transaction) ||
+    Boolean(
+      transaction.dateLoaded || tx.dateloaded
+        ? dayjs(transaction.dateLoaded || tx.dateloaded).isValid()
+        : false,
+    );
+  if (!loaded) {
+    return RACK_LOCATION_REQUIRES_LOADED_MESSAGE;
+  }
+  return "";
+};

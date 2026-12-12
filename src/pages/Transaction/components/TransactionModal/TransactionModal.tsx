@@ -45,6 +45,10 @@ import type {
 import NumberField from "../../../../components/NumberField/NumberField";
 import BillSummary from "./components/BillSummary";
 import type { Transaction } from "../../../../services/transactionService";
+import {
+  RACK_LOCATION_BLOCK_LOAD_STATE_MESSAGE,
+  hasTransactionRackLocation,
+} from "../../../../constants/rackLocation";
 import { isTransactionTransferred } from "../../../../utils/transactionTransfer";
 import transactionService from "../../../../services/transactionService";
 import customerService from "../../../../services/customerService";
@@ -1111,6 +1115,11 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
           );
           const transferDisabled =
             recordAlreadyLoaded || isPickupFilled(values.dateLoaded);
+          const hasRackLocation = hasTransactionRackLocation(activeTransaction);
+          const rackLocksTransferred =
+            hasRackLocation && values.isTransferred;
+          const rackLocksLoaded =
+            hasRackLocation && isPickupFilled(values.dateLoaded);
 
           const renderDatePicker = (
             field:
@@ -1379,13 +1388,25 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
                         )}
                       </Grid>
                       <Grid size={{ xs: 12, sm: 3 }}>
-                        {renderDatePicker(
-                          "dateLoaded",
-                          "Date Loaded",
-                          true,
-                          undefined,
-                          values.isTransferred,
-                        )}
+                        <Tooltip
+                          title={
+                            rackLocksLoaded
+                              ? RACK_LOCATION_BLOCK_LOAD_STATE_MESSAGE
+                              : ""
+                          }
+                          arrow
+                          disableHoverListener={!rackLocksLoaded}
+                        >
+                          <Box sx={{ width: "100%" }}>
+                            {renderDatePicker(
+                              "dateLoaded",
+                              "Date Loaded",
+                              !rackLocksLoaded,
+                              undefined,
+                              values.isTransferred || rackLocksLoaded,
+                            )}
+                          </Box>
+                        </Tooltip>
                       </Grid>
                       <Grid
                         size={{ xs: 12, sm: 3 }}
@@ -1394,25 +1415,38 @@ const TransactionModal: React.FC<TransactionModalProps> = ({
                           alignItems: "center",
                         }}
                       >
-                        <FormControlLabel
-                          sx={{ m: 0, whiteSpace: "nowrap" }}
-                          control={
-                            <Checkbox
-                              id="tx-form-isTransferred"
-                              size="small"
-                              checked={values.isTransferred}
-                              disabled={transferDisabled}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setFieldValue("isTransferred", checked);
-                                if (checked) {
-                                  setFieldValue("dateLoaded", null);
-                                }
-                              }}
-                            />
+                        <Tooltip
+                          title={
+                            rackLocksTransferred
+                              ? RACK_LOCATION_BLOCK_LOAD_STATE_MESSAGE
+                              : ""
                           }
-                          label="Transferred"
-                        />
+                          arrow
+                          disableHoverListener={!rackLocksTransferred}
+                        >
+                          <FormControlLabel
+                            sx={{ m: 0, whiteSpace: "nowrap" }}
+                            control={
+                              <Checkbox
+                                id="tx-form-isTransferred"
+                                size="small"
+                                checked={values.isTransferred}
+                                disabled={
+                                  transferDisabled || rackLocksTransferred
+                                }
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  if (!checked && hasRackLocation) return;
+                                  setFieldValue("isTransferred", checked);
+                                  if (checked) {
+                                    setFieldValue("dateLoaded", null);
+                                  }
+                                }}
+                              />
+                            }
+                            label="Transferred"
+                          />
+                        </Tooltip>
                       </Grid>
                       <Grid size={{ xs: 12, sm: 3 }}>
                         <TextField
