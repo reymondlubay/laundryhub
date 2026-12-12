@@ -211,19 +211,16 @@ const CustomerHistoricalRecordsDrawer: React.FC<
     return { totalKg, totalLoads };
   }, [rows]);
 
-  const totalsLabel = useMemo(() => {
+  const totalsSummary = useMemo(() => {
     const { totalKg, totalLoads } = historyTotals;
     const kgText =
       totalKg > 0 ? formatKgOneLine(totalKg) : totalKg === 0 ? "0" : "-";
     const loadsText =
       totalLoads > 0 ? String(totalLoads) : totalLoads === 0 ? "0" : "-";
-    const segments = [`KG:${kgText}`, `Loads:${loadsText}`];
-    if (monthlyRank && monthlyRank.loadsThisMonth > 0) {
-      segments.push(
-        `Rank ${monthlyRank.rank} customer ${monthlyRank.monthLabel}`,
-      );
-    }
-    return segments.join(" | ");
+    return {
+      prefix: `KG:${kgText} | Loads:${loadsText}`,
+      monthlyRank,
+    };
   }, [historyTotals, monthlyRank]);
 
   return (
@@ -263,9 +260,23 @@ const CustomerHistoricalRecordsDrawer: React.FC<
             {!loading ? (
               <Typography
                 variant="body2"
+                component="div"
                 sx={{ mt: 0.75, fontWeight: 600, letterSpacing: "0.02em" }}
               >
-                {totalsLabel}
+                {totalsSummary.prefix}
+                {totalsSummary.monthlyRank &&
+                totalsSummary.monthlyRank.loadsThisMonth > 0 ? (
+                  <>
+                    {" | "}
+                    <Box
+                      component="span"
+                      sx={{ color: "#f44336", fontWeight: 700 }}
+                    >
+                      Rank {totalsSummary.monthlyRank.rank}
+                    </Box>
+                    {` customer ${totalsSummary.monthlyRank.monthLabel} (${totalsSummary.monthlyRank.loadsThisMonth} loads)`}
+                  </>
+                ) : null}
               </Typography>
             ) : null}
           </Box>

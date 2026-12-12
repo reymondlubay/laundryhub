@@ -35,6 +35,8 @@ import {
   type TransactionSortBy,
   type TransactionSortDirection,
 } from "./utils/transactionListFilters";
+import { isTransactionTransferred } from "../../utils/transactionTransfer";
+import { getTotalLoads } from "../../utils/transactionPickup";
 
 const Transaction = () => {
   const [openTransaction, setOpenTransaction] = React.useState(false);
@@ -245,6 +247,17 @@ const Transaction = () => {
       sortDirection,
     ],
   );
+
+  /** Pending = not loaded and not transferred (same rule as the Pending filter). */
+  const pendingLoadsTotal = React.useMemo(() => {
+    return transactions.reduce((sum, transaction) => {
+      if (isTransactionTransferred(transaction)) return sum;
+      const tx = transaction as Transaction & { dateloaded?: string | null };
+      const loadedDate = transaction.dateLoaded || tx.dateloaded || null;
+      if (loadedDate) return sum;
+      return sum + getTotalLoads(transaction);
+    }, 0);
+  }, [transactions]);
 
   const handleKeyDown = React.useCallback(
     (
@@ -510,38 +523,47 @@ const Transaction = () => {
         direction="row"
         spacing={1.5}
         alignItems="center"
+        justifyContent="space-between"
         sx={{ mb: 0.75, px: { xs: 0, sm: 0.5 } }}
       >
-        <Stack direction="row" spacing={0.5} alignItems="center">
-          <Box
-            sx={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              bgcolor: "#d8f0d2",
-              border: "1px solid",
-              borderColor: "divider",
-            }}
-          />
-          <Typography variant="caption" color="text.secondary">
-            Loaded
-          </Typography>
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Box
+              sx={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                bgcolor: "#d8f0d2",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            />
+            <Typography variant="caption" color="text.secondary">
+              Loaded
+            </Typography>
+          </Stack>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Box
+              sx={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                bgcolor: "#ffe7b3",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            />
+            <Typography variant="caption" color="text.secondary">
+              Picked
+            </Typography>
+          </Stack>
         </Stack>
-        <Stack direction="row" spacing={0.5} alignItems="center">
-          <Box
-            sx={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              bgcolor: "#ffe7b3",
-              border: "1px solid",
-              borderColor: "divider",
-            }}
-          />
-          <Typography variant="caption" color="text.secondary">
-            Picked
-          </Typography>
-        </Stack>
+        <Typography
+          variant="caption"
+          sx={{ fontWeight: 700, color: "text.secondary", whiteSpace: "nowrap" }}
+        >
+          Pending:{pendingLoadsTotal}
+        </Typography>
       </Stack>
 
       <TransactionTable
