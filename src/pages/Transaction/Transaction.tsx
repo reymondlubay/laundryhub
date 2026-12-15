@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
+import dayjs from "dayjs";
 import SearchIcon from "@mui/icons-material/Search";
 import ClearIcon from "@mui/icons-material/Clear";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
@@ -37,6 +38,7 @@ import {
 } from "./utils/transactionListFilters";
 import { isTransactionTransferred } from "../../utils/transactionTransfer";
 import { getTotalLoads } from "../../utils/transactionPickup";
+import { hasTransactionRackLocation } from "../../constants/rackLocation";
 
 const Transaction = () => {
   const [openTransaction, setOpenTransaction] = React.useState(false);
@@ -257,6 +259,34 @@ const Transaction = () => {
       if (loadedDate) return sum;
       return sum + getTotalLoads(transaction);
     }, 0);
+  }, [transactions]);
+
+  /** Loads marked loaded today, and how many of those already have Loc set. */
+  const loadedTodayStats = React.useMemo(() => {
+    const start = dayjs().startOf("day");
+    const end = dayjs().endOf("day");
+    return transactions.reduce(
+      (totals, transaction) => {
+        const tx = transaction as Transaction & { dateloaded?: string | null };
+        const loadedDate = transaction.dateLoaded || tx.dateloaded || null;
+        if (!loadedDate) return totals;
+        const loadedAt = dayjs(loadedDate);
+        if (
+          !loadedAt.isValid() ||
+          loadedAt.isBefore(start) ||
+          loadedAt.isAfter(end)
+        ) {
+          return totals;
+        }
+        const loads = getTotalLoads(transaction);
+        totals.loaded += loads;
+        if (hasTransactionRackLocation(transaction)) {
+          totals.done += loads;
+        }
+        return totals;
+      },
+      { loaded: 0, done: 0 },
+    );
   }, [transactions]);
 
   const handleKeyDown = React.useCallback(
@@ -558,12 +588,31 @@ const Transaction = () => {
             </Typography>
           </Stack>
         </Stack>
-        <Typography
-          variant="caption"
-          sx={{ fontWeight: 700, color: "text.secondary", whiteSpace: "nowrap" }}
+        <Stack
+          direction="row"
+          spacing={1.5}
+          alignItems="center"
+          sx={{ minWidth: 0 }}
         >
-          Pending:{pendingLoadsTotal}
-        </Typography>
+          <Typography
+            variant="caption"
+            sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
+          >
+            Loaded: {loadedTodayStats.loaded}
+          </Typography>
+          <Typography
+            variant="caption"
+            sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
+          >
+            Done: {loadedTodayStats.done}
+          </Typography>
+          <Typography
+            variant="caption"
+            sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
+          >
+            Pending: {pendingLoadsTotal}
+          </Typography>
+        </Stack>
       </Stack>
 
       <TransactionTable

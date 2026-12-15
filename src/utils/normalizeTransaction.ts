@@ -68,5 +68,13 @@ export const normalizeTransactionRow = (
     rackLocation: parseRackLocation(
       row.rackLocation !== undefined ? row.rackLocation : row.racklocation,
     ),
+    dateRackLocationSet: (() => {
+      const raw =
+        row.dateRackLocationSet !== undefined
+          ? row.dateRackLocationSet
+          : row.dateracklocationset;
+      if (raw == null || raw === "") return null;
+      return String(raw);
+    })(),
   };
 };

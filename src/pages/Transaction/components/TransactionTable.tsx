@@ -166,6 +166,7 @@ interface FlatTransactionRow {
   datePaid: string | null;
   datePickup: string | null;
   rackLocation: number | null;
+  dateRackLocationSet: string | null;
   notes: string;
   whitePrice: number;
   fabconQty: number;
@@ -189,6 +190,7 @@ interface FlatTransactionRow {
 type RackLocationCellProps = {
   transactionId: string;
   value: number | null;
+  dateRackLocationSet?: string | null;
   transaction?: Transaction;
   saving: boolean;
   canEdit: boolean;
@@ -202,6 +204,7 @@ type RackLocationCellProps = {
 function RackLocationCell({
   transactionId,
   value,
+  dateRackLocationSet,
   transaction,
   saving,
   canEdit,
@@ -211,6 +214,8 @@ function RackLocationCell({
   const parsed = parseRackLocation(value);
   const selectValue = parsed == null ? "" : String(parsed);
   const disabled = saving || !transaction || !canEdit;
+  const setAt = dateRackLocationSet ? dayjs(dateRackLocationSet) : null;
+  const setAtValid = Boolean(setAt?.isValid());
 
   const selectControl = (
     <FormControl
@@ -291,15 +296,50 @@ function RackLocationCell({
     </FormControl>
   );
 
+  const cell = (
+    <Box
+      sx={{
+        width: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "stretch",
+        gap: 0.25,
+      }}
+    >
+      {selectControl}
+      {setAtValid ? (
+        <Typography
+          variant="caption"
+          title="First Loc set"
+          sx={{
+            display: "block",
+            textAlign: "center",
+            lineHeight: 1.2,
+            fontSize: "0.7rem",
+            px: 0.25,
+            color: "#fff",
+          }}
+        >
+          <Box component="span" sx={{ display: "block" }}>
+            {setAt!.format("MM-DD-YY")}
+          </Box>
+          <Box component="span" sx={{ display: "block" }}>
+            {setAt!.format("h:mm A")}
+          </Box>
+        </Typography>
+      ) : null}
+    </Box>
+  );
+
   if (!canEdit && transaction) {
     return (
       <Tooltip title={editBlockMessage ?? ""} arrow>
-        <span style={{ width: "100%", display: "block" }}>{selectControl}</span>
+        <span style={{ width: "100%", display: "block" }}>{cell}</span>
       </Tooltip>
     );
   }
 
-  return selectControl;
+  return cell;
 }
 
 /** Shared layout so Customer, KG, and Load rows line up for multi-load cells. */
@@ -606,6 +646,14 @@ function flattenTransactionRows(
       ? txRecord.rackLocation
       : txRecord.racklocation,
   );
+  const dateRackLocationSetRaw =
+    transaction.dateRackLocationSet ??
+    (txRecord.dateracklocationset as string | undefined) ??
+    null;
+  const dateRackLocationSet =
+    dateRackLocationSetRaw && dayjs(dateRackLocationSetRaw).isValid()
+      ? String(dateRackLocationSetRaw)
+      : null;
   const totalPrice = getTransactionAmountDue(
     { ...transaction, loadDetails },
     addonsPricing,
@@ -685,6 +733,7 @@ function flattenTransactionRows(
         datePaid,
         datePickup,
         rackLocation,
+        dateRackLocationSet,
         notes: transaction.notes || "-",
         whitePrice,
         fabconQty,
@@ -739,6 +788,7 @@ function flattenTransactionRows(
       datePaid,
       datePickup,
       rackLocation,
+      dateRackLocationSet,
       notes: transaction.notes || "-",
       whitePrice,
       fabconQty,
@@ -2220,6 +2270,11 @@ function TransactionTableInner({
             <RackLocationCell
               transactionId={transactionId}
               value={params.data.rackLocation}
+              dateRackLocationSet={
+                params.data.dateRackLocationSet ??
+                transaction?.dateRackLocationSet ??
+                null
+              }
               transaction={transaction}
               saving={rackLocationSavingId === transactionId}
               canEdit={
@@ -2556,7 +2611,8 @@ function TransactionTableInner({
     const textLines = estimateCustomerContentLines(data);
     const nLoads = data.loadLines?.length ?? 0;
     const stackGapPx = nLoads > 1 ? (nLoads - 1) * 12 : 0;
-    const h = 36 + textLines * 16 + stackGapPx;
+    const locStampExtra = data.dateRackLocationSet ? 28 : 0;
+    const h = 36 + textLines * 16 + stackGapPx + locStampExtra;
     return Math.min(300, Math.max(72, h));
   }, []);
 
