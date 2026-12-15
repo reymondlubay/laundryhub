@@ -9,6 +9,7 @@ export interface InventoryRecord {
   pieces: number;
   pricePerPiece: number;
   dateOfPrice: string;
+  notes?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -19,6 +20,7 @@ export interface CreateInventoryRecordPayload {
   pieces: number;
   pricePerPiece: number;
   dateOfPrice: string;
+  notes?: string | null;
 }
 
 export interface UpdateInventoryRecordPayload {
@@ -27,6 +29,7 @@ export interface UpdateInventoryRecordPayload {
   pieces?: number;
   pricePerPiece?: number;
   dateOfPrice?: string;
+  notes?: string | null;
 }
 
 const normalize = (raw: unknown): InventoryRecord => {
@@ -38,6 +41,10 @@ const normalize = (raw: unknown): InventoryRecord => {
     pieces: Number(item.pieces ?? 0),
     pricePerPiece: Number(item.pricePerPiece ?? item.priceperpiece ?? 0),
     dateOfPrice: String(item.dateOfPrice ?? item.dateofprice ?? ""),
+    notes:
+      item.notes == null || String(item.notes).trim() === ""
+        ? null
+        : String(item.notes),
     createdAt: String(item.createdAt ?? item.createdat ?? ""),
     updatedAt: String(item.updatedAt ?? item.updatedat ?? ""),
   };

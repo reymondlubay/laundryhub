@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import type { Transaction } from "../services/transactionService";
 import { isTransactionTransferred } from "../utils/transactionTransfer";
-import { hasAnyPickup } from "../utils/transactionPickup";
+import { isFullyPickedUp } from "../utils/transactionPickup";
 
 /**
  * Where folded laundry is stored.
@@ -43,7 +43,7 @@ export const RACK_LOCATION_BLOCK_LOAD_STATE_MESSAGE =
   "Clear the rack location (Loc) before removing loaded or transferred status.";
 
 export const RACK_LOCATION_LOCKED_AFTER_PICKUP_MESSAGE =
-  "Rack location cannot be changed after the transaction has been released or picked up.";
+  "Rack location cannot be changed after the transaction has been fully released or picked up.";
 
 export const parseRackLocation = (value: unknown): RackLocation | null => {
   if (value === null || value === undefined || value === "") return null;
@@ -69,7 +69,8 @@ export const hasTransactionRackLocation = (
 export const canAssignTransactionRackLocation = (
   transaction: Transaction,
 ): boolean => {
-  if (hasAnyPickup(transaction)) return false;
+  // Partial pickup still leaves laundry on the rack — Loc stays editable.
+  if (isFullyPickedUp(transaction)) return false;
   if (isTransactionTransferred(transaction)) return true;
   const tx = transaction as Transaction & { dateloaded?: string };
   const dateLoaded = transaction.dateLoaded || tx.dateloaded;
@@ -84,7 +85,7 @@ export const canEditTransactionRackLocation = (
 export const getTransactionRackLocationEditBlockMessage = (
   transaction: Transaction,
 ): string => {
-  if (hasAnyPickup(transaction)) {
+  if (isFullyPickedUp(transaction)) {
     return RACK_LOCATION_LOCKED_AFTER_PICKUP_MESSAGE;
   }
   const tx = transaction as Transaction & { dateloaded?: string };

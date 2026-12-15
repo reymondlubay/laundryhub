@@ -83,6 +83,8 @@ export interface Transaction {
   isDelivered: boolean;
   /** Folded-laundry rack. Null until placed. 0 is the floor; 1–4 are the layers. */
   rackLocation?: RackLocation | null;
+  /** First time Loc was set. Not overwritten on later Loc changes. */
+  dateRackLocationSet?: string | null;
   isTransferred?: boolean;
   dateTransferred?: string;
   receivedBy?: string;

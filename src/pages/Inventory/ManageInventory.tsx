@@ -65,6 +65,7 @@ type FormState = {
   pieces: string;
   pricePerPiece: string;
   dateOfPrice: Dayjs;
+  notes: string;
 };
 
 type UsageFilter = "all" | "used" | "unused";
@@ -81,6 +82,7 @@ const emptyForm = (): FormState => ({
   pieces: "",
   pricePerPiece: "",
   dateOfPrice: dayjs(),
+  notes: "",
 });
 
 const ManageInventoryPage: React.FC = () => {
@@ -229,6 +231,7 @@ const ManageInventoryPage: React.FC = () => {
       pieces: String(record.pieces ?? ""),
       pricePerPiece: String(record.pricePerPiece ?? ""),
       dateOfPrice: dayjs(record.dateOfPrice || new Date()),
+      notes: record.notes || "",
     });
     setDialogError(null);
     setDialogOpen(true);
@@ -270,6 +273,7 @@ const ManageInventoryPage: React.FC = () => {
           pieces: Number(form.pieces),
           pricePerPiece: Number(form.pricePerPiece),
           dateOfPrice: form.dateOfPrice.toISOString(),
+          notes: form.notes.trim() || null,
         };
         await inventoryRecordService.update(editing.id, payload);
       } else {
@@ -279,6 +283,7 @@ const ManageInventoryPage: React.FC = () => {
           pieces: Number(form.pieces),
           pricePerPiece: Number(form.pricePerPiece),
           dateOfPrice: form.dateOfPrice.toISOString(),
+          notes: form.notes.trim() || null,
         };
         await inventoryRecordService.create(payload);
       }
@@ -410,8 +415,8 @@ const ManageInventoryPage: React.FC = () => {
             sx={{ maxHeight: "calc(100vh - 260px)" }}
           >
             <Table size="small" stickyHeader>
-              <TableHeaderSkeleton columns={6} />
-              <TableSkeleton columns={6} rows={8} />
+            <TableHeaderSkeleton columns={9} />
+            <TableSkeleton columns={9} rows={8} />
             </Table>
           </TableContainer>
         ) : (
@@ -430,13 +435,14 @@ const ManageInventoryPage: React.FC = () => {
                     <TableCell align="right">Price / piece</TableCell>
                     <TableCell align="right">Total Price</TableCell>
                     <TableCell>Date of Price</TableCell>
+                    <TableCell>Notes</TableCell>
                     <TableCell align="right">Action</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {paged.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} align="center">
+                      <TableCell colSpan={9} align="center">
                         No inventory records.
                       </TableCell>
                     </TableRow>
@@ -475,6 +481,15 @@ const ManageInventoryPage: React.FC = () => {
                           {dayjs(record.dateOfPrice).isValid()
                             ? dayjs(record.dateOfPrice).format("MM-DD-YY h:mm A")
                             : "-"}
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            maxWidth: 220,
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                          }}
+                        >
+                          {record.notes?.trim() || "-"}
                         </TableCell>
                         <TableCell align="right">
                           <IconButton
@@ -602,6 +617,20 @@ const ManageInventoryPage: React.FC = () => {
                   slotProps={{
                     textField: { fullWidth: true, size: "small" },
                   }}
+                />
+              </Grid>
+
+              <Grid size={12}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Notes"
+                  multiline
+                  minRows={2}
+                  value={form.notes}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, notes: e.target.value }))
+                  }
                 />
               </Grid>
             </Grid>
