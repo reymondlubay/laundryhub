@@ -251,14 +251,19 @@ const Transaction = () => {
   );
 
   /** Pending = not loaded and not transferred (same rule as the Pending filter). */
-  const pendingLoadsTotal = React.useMemo(() => {
-    return transactions.reduce((sum, transaction) => {
-      if (isTransactionTransferred(transaction)) return sum;
-      const tx = transaction as Transaction & { dateloaded?: string | null };
-      const loadedDate = transaction.dateLoaded || tx.dateloaded || null;
-      if (loadedDate) return sum;
-      return sum + getTotalLoads(transaction);
-    }, 0);
+  const pendingStats = React.useMemo(() => {
+    return transactions.reduce(
+      (totals, transaction) => {
+        if (isTransactionTransferred(transaction)) return totals;
+        const tx = transaction as Transaction & { dateloaded?: string | null };
+        const loadedDate = transaction.dateLoaded || tx.dateloaded || null;
+        if (loadedDate) return totals;
+        totals.loads += getTotalLoads(transaction);
+        totals.transactions += 1;
+        return totals;
+      },
+      { loads: 0, transactions: 0 },
+    );
   }, [transactions]);
 
   /** Loads marked loaded today, and how many of those already have Loc set. */
@@ -280,12 +285,14 @@ const Transaction = () => {
         }
         const loads = getTotalLoads(transaction);
         totals.loaded += loads;
+        totals.loadedTransactions += 1;
         if (hasTransactionRackLocation(transaction)) {
           totals.done += loads;
+          totals.doneTransactions += 1;
         }
         return totals;
       },
-      { loaded: 0, done: 0 },
+      { loaded: 0, loadedTransactions: 0, done: 0, doneTransactions: 0 },
     );
   }, [transactions]);
 
@@ -598,19 +605,19 @@ const Transaction = () => {
             variant="caption"
             sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
           >
-            Loaded: {loadedTodayStats.loaded}
+            Loaded: {loadedTodayStats.loaded} | {loadedTodayStats.loadedTransactions}
           </Typography>
           <Typography
             variant="caption"
             sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
           >
-            Done: {loadedTodayStats.done}
+            Done: {loadedTodayStats.done} | {loadedTodayStats.doneTransactions}
           </Typography>
           <Typography
             variant="caption"
             sx={{ fontWeight: 700, color: "#fff", whiteSpace: "nowrap" }}
           >
-            Pending: {pendingLoadsTotal}
+            Pending: {pendingStats.loads} | {pendingStats.transactions}
           </Typography>
         </Stack>
       </Stack>
