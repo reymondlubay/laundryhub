@@ -92,6 +92,8 @@ import {
 const DASHBOARD_AUTO_REFRESH_KEY = "laundryhub.dashboard.autoRefresh";
 const DASHBOARD_REFRESH_INTERVAL_MS = 30_000;
 const HOSTING_STATUS_POLL_MS = 30_000;
+/** Set back to true to restore Hosting Online, status checks, and Start Hosting. */
+const HOSTING_CONTROLS_ENABLED = false;
 
 type DashboardCard = {
   key: string;
@@ -472,6 +474,10 @@ const Dashboard = () => {
   }, []);
 
   React.useEffect(() => {
+    if (!HOSTING_CONTROLS_ENABLED) {
+      setHostingLoading(false);
+      return;
+    }
     void loadHostingStatus();
     const id = window.setInterval(() => {
       if (document.hidden) return;
@@ -532,8 +538,9 @@ const Dashboard = () => {
   }, []);
 
   const showHostingControls =
-    hostingLoading ||
-    (hostingStatus != null && hostingStatus.status !== "unsupported");
+    HOSTING_CONTROLS_ENABLED &&
+    (hostingLoading ||
+      (hostingStatus != null && hostingStatus.status !== "unsupported"));
 
   const hostingChipLabel = hostingLoading
     ? "Checking hosting…"
