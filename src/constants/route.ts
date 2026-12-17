@@ -24,6 +24,7 @@ const route = {
   SETTINGS: "/settings/database",
   SETTINGS_ADDONS_PRICING: "/settings/addons-pricing",
   SETTINGS_FIXED_MONTHLY_EXPENSES: "/settings/fixed-monthly-expenses",
+  SETTINGS_NOTIFICATION_MESSAGES: "/settings/notification-messages",
   SETTINGS_ACTIVITY_LOG: "/settings/activity-log",
   SETTINGS_DELETED_TRANSACTIONS: "/settings/deleted-transactions",
   SETTINGS_MERGE_CUSTOMER_TRANSACTIONS: "/settings/merge-customer-transactions",

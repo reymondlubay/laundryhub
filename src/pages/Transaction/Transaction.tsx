@@ -21,6 +21,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import ClearIcon from "@mui/icons-material/Clear";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import TransactionModal from "./components/TransactionModal/TransactionModal";
+import NotificationMessageModal from "./components/NotificationMessageModal";
 import TransactionListControls from "./components/TransactionListControls";
 import type { Transaction } from "../../services/transactionService";
 import customerService, { type Customer } from "../../services/customerService";
@@ -633,6 +634,7 @@ const Transaction = () => {
         jumpToFirstPageNonce={jumpToFirstPageNonce}
         flashRowRequest={flashRowRequest}
       />
+      <NotificationMessageModal />
       <TransactionModal
         isOpen={openTransaction}
         handleClose={handleCloseTransaction}

@@ -388,6 +388,12 @@ export default function SidebarMenu() {
               Fixed monthly expenses
             </MenuItem>
           )}
+          <MenuItem
+            component={<Link to={route.SETTINGS_NOTIFICATION_MESSAGES} />}
+            active={activePath === route.SETTINGS_NOTIFICATION_MESSAGES}
+          >
+            Notification messages
+          </MenuItem>
           {isAdminUser && (
             <MenuItem
               component={<Link to={route.SETTINGS_ACTIVITY_LOG} />}
