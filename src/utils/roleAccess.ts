@@ -34,6 +34,7 @@ const MODULE_ACCESS: Record<UserRoleValue, string[]> = {
     "/settings/database",
     "/settings/addons-pricing",
     "/settings/fixed-monthly-expenses",
+    "/settings/notification-messages",
     "/settings/activity-log",
     "/settings/deleted-transactions",
     "/settings/merge-customer-transactions",
@@ -48,6 +49,7 @@ const MODULE_ACCESS: Record<UserRoleValue, string[]> = {
     "/reports/transaction",
     "/expenses/records",
     "/settings/database",
+    "/settings/notification-messages",
     "/profile",
   ],
 };

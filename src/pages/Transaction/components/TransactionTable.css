@@ -1,3 +1,14 @@
+/* Browser scroll anchoring keeps a previously visible row pinned after a
+   search shrinks the list, which leaves a blank band above it and hides
+   the other matches above the fold. */
+.transaction-grouped-grid .ag-body-viewport,
+.transaction-grouped-grid .ag-center-cols-viewport,
+.transaction-grouped-grid .ag-body-vertical-scroll-viewport,
+.transaction-grouped-grid .ag-pinned-left-cols-viewport,
+.transaction-grouped-grid .ag-pinned-right-cols-viewport {
+  overflow-anchor: none;
+}
+
 .transaction-grouped-grid .ag-row .ag-cell {
   display: flex;
   align-items: center;

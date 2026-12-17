@@ -864,6 +864,7 @@ function TransactionTableInner({
   const [pickupLoadsInput, setPickupLoadsInput] = useState("1");
   const releaseByInputRef = useRef<HTMLInputElement | null>(null);
   const gridApiRef = useRef<any>(null);
+  const gridHostRef = useRef<HTMLDivElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const [highlightTransactionId, setHighlightTransactionId] = useState<
     string | null
@@ -895,27 +896,52 @@ function TransactionTableInner({
     }, 5200);
   }, []);
 
+  const pinningGridRef = useRef(false);
+  const pinGridScroll = useCallback((api: any) => {
+    if (!api) return;
+    try {
+      if (typeof api.paginationGoToPage === "function") {
+        api.paginationGoToPage(0);
+      }
+      if (typeof api.ensureIndexVisible === "function") {
+        api.ensureIndexVisible(0, "top");
+      }
+      const host = gridHostRef.current;
+      host
+        ?.querySelectorAll<HTMLElement>(
+          ".ag-body-viewport, .ag-center-cols-viewport, .ag-body-vertical-scroll-viewport, .ag-pinned-left-cols-viewport, .ag-pinned-right-cols-viewport",
+        )
+        .forEach((el) => {
+          if (el.scrollTop !== 0) el.scrollTop = 0;
+        });
+    } catch {
+      // ignore
+    }
+  }, []);
+  const scrollGridToTop = useCallback(
+    (api: any) => {
+      if (!api || pinningGridRef.current) return;
+      pinningGridRef.current = true;
+      try {
+        api.resetRowHeights?.();
+        api.redrawRows?.();
+        pinGridScroll(api);
+      } catch {
+        // ignore
+      } finally {
+        pinningGridRef.current = false;
+      }
+    },
+    [pinGridScroll],
+  );
+
   const lastJumpNonceRef = useRef(0);
   React.useEffect(() => {
     const n = jumpToFirstPageNonce ?? 0;
     if (n <= 0 || n === lastJumpNonceRef.current) return;
     lastJumpNonceRef.current = n;
 
-    const scrollToTop = () => {
-      const api = gridApiRef.current;
-      if (!api) return;
-      try {
-        if (typeof api.paginationGoToPage === "function") {
-          api.paginationGoToPage(0);
-        }
-        if (typeof api.ensureIndexVisible === "function") {
-          api.ensureIndexVisible(0, "top");
-        }
-        api.refreshCells?.({ force: true });
-      } catch {
-        // ignore
-      }
-    };
+    const scrollToTop = () => scrollGridToTop(gridApiRef.current);
 
     scrollToTop();
     const raf = window.requestAnimationFrame(() => scrollToTop());
@@ -924,7 +950,7 @@ function TransactionTableInner({
       window.cancelAnimationFrame(raf);
       window.clearTimeout(tmo);
     };
-  }, [jumpToFirstPageNonce]);
+  }, [jumpToFirstPageNonce, scrollGridToTop]);
 
   const lastFlashNonceRef = useRef(0);
   React.useEffect(() => {
@@ -1401,17 +1427,54 @@ function TransactionTableInner({
     });
   }, [addonsPricing, transactions]);
 
+  const rowIdsKey = useMemo(
+    () => rowData.map((row) => row.id).join("\n"),
+    [rowData],
+  );
+  const prevRowIdsKeyRef = useRef<string | null>(null);
+  const pendingPinKeyRef = useRef<string | null>(null);
+  if (prevRowIdsKeyRef.current !== rowIdsKey) {
+    // Same ids (inline edit / mark loaded) must keep the user's scroll position.
+    // A new id list is a search or filter: the old scroll offset otherwise
+    // leaves a blank band and drops rows out of the rendered window.
+    if (prevRowIdsKeyRef.current !== null) {
+      pendingPinKeyRef.current = rowIdsKey;
+    }
+    prevRowIdsKeyRef.current = rowIdsKey;
+  }
+
   // Row heights are cached by AG-Grid; recompute them when the data changes
   // (e.g. editing a transaction so a nickname now wraps to a new line).
   React.useEffect(() => {
     const api = gridApiRef.current;
     if (!api) return;
+
+    const shouldPin = pendingPinKeyRef.current === rowIdsKey;
     try {
-      api.resetRowHeights?.();
+      if (shouldPin) {
+        scrollGridToTop(api);
+      } else {
+        api.resetRowHeights?.();
+      }
     } catch {
       // ignore
     }
-  }, [rowData]);
+    if (!shouldPin) return;
+
+    const raf = window.requestAnimationFrame(() => scrollGridToTop(api));
+    const tmo = window.setTimeout(() => scrollGridToTop(api), 80);
+    const clearPin = window.setTimeout(() => {
+      scrollGridToTop(api);
+      if (pendingPinKeyRef.current === rowIdsKey) {
+        pendingPinKeyRef.current = null;
+      }
+    }, 240);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(tmo);
+      window.clearTimeout(clearPin);
+    };
+  }, [rowData, rowIdsKey, scrollGridToTop]);
 
   const themeDarkWarm = themeQuartz.withPart(
     darkMode ? colorSchemeDark : colorSchemeLightWarm,
@@ -2628,6 +2691,7 @@ function TransactionTableInner({
   return (
     <>
       <div
+        ref={gridHostRef}
         className={`transaction-grouped-grid ${darkMode ? "tx-grid-dark" : "tx-grid-light"}`}
         style={{
           height: "calc(100vh - 200px)",
@@ -2673,10 +2737,18 @@ function TransactionTableInner({
             getRowId={(params) => params.data?.id ?? ""}
             getRowClass={getRowClass}
             getRowHeight={getRowHeight}
-            animateRows
+            animateRows={false}
             pagination={true}
             onGridReady={(params) => {
               gridApiRef.current = params.api;
+              if (pendingPinKeyRef.current) {
+                scrollGridToTop(params.api);
+                pendingPinKeyRef.current = null;
+              }
+            }}
+            onRowDataUpdated={() => {
+              if (pendingPinKeyRef.current == null) return;
+              pinGridScroll(gridApiRef.current);
             }}
             onCellDoubleClicked={handleCellDoubleClicked}
           />

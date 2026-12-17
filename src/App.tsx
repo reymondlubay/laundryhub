@@ -32,6 +32,9 @@ const SettingsAddonsPricingPage = lazy(
 const SettingsFixedMonthlyExpensesPage = lazy(
   () => import("./pages/Settings/FixedMonthlyExpenses"),
 );
+const SettingsNotificationMessagesPage = lazy(
+  () => import("./pages/Settings/NotificationMessages"),
+);
 const SettingsActivityLogPage = lazy(
   () => import("./pages/Settings/ActivityLog"),
 );
@@ -360,6 +363,18 @@ function App() {
                 <MainLayout>
                   <Suspense fallback={null}>
                     <SettingsFixedMonthlyExpensesPage />
+                  </Suspense>
+                </MainLayout>
+              </RoleProtectedRoute>
+            }
+          />
+          <Route
+            path={route.SETTINGS_NOTIFICATION_MESSAGES}
+            element={
+              <RoleProtectedRoute>
+                <MainLayout>
+                  <Suspense fallback={null}>
+                    <SettingsNotificationMessagesPage />
                   </Suspense>
                 </MainLayout>
               </RoleProtectedRoute>
