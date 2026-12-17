@@ -449,6 +449,24 @@ const Dashboard = () => {
     return () => window.clearInterval(id);
   }, [autoRefreshEnabled, loadTransactions, loading]);
 
+  const [refreshProgress, setRefreshProgress] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!autoRefreshEnabled || !lastUpdatedAt) {
+      setRefreshProgress(0);
+      return;
+    }
+    const started = lastUpdatedAt.getTime();
+    const tick = () => {
+      const elapsed = Date.now() - started;
+      const ratio = Math.min(elapsed / DASHBOARD_REFRESH_INTERVAL_MS, 1);
+      setRefreshProgress(ratio * 100);
+    };
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [autoRefreshEnabled, lastUpdatedAt]);
+
   const loadHostingStatus = React.useCallback(async () => {
     const seq = ++hostingSeqRef.current;
     try {
@@ -1133,9 +1151,44 @@ const Dashboard = () => {
               />
             }
             label={
-              <Typography variant="body2" sx={{ color: titleColor }}>
-                Auto refresh (30s)
-              </Typography>
+              <Stack direction="row" spacing={0.75} alignItems="center">
+                <Tooltip
+                  title={
+                    autoRefreshEnabled
+                      ? "Fills over 30 seconds, then the dashboard reloads"
+                      : "Auto refresh is off"
+                  }
+                >
+                  <Box
+                    sx={{ position: "relative", display: "inline-flex", lineHeight: 0 }}
+                    aria-label="Auto refresh timer"
+                    role="img"
+                  >
+                    <CircularProgress
+                      variant="determinate"
+                      value={100}
+                      size={18}
+                      thickness={5}
+                      sx={{ color: titleColor, opacity: 0.25 }}
+                    />
+                    <CircularProgress
+                      variant="determinate"
+                      value={autoRefreshEnabled ? refreshProgress : 0}
+                      size={18}
+                      thickness={5}
+                      sx={{
+                        color: titleColor,
+                        position: "absolute",
+                        left: 0,
+                        top: 0,
+                      }}
+                    />
+                  </Box>
+                </Tooltip>
+                <Typography variant="body2" sx={{ color: titleColor }}>
+                  Auto refresh (30s)
+                </Typography>
+              </Stack>
             }
             sx={{ mr: 0 }}
           />

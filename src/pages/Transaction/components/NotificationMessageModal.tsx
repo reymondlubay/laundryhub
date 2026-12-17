@@ -31,7 +31,7 @@ import {
   type EmployeeOption,
 } from "../../../utils/employeeOptions";
 
-const POLL_MS = 30000;
+const POLL_MS = 60_000;
 
 const formatShowDate = (value: string): string => {
   const parsed = dayjs(value);
