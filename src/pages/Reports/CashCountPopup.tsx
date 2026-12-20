@@ -1,0 +1,285 @@
+import React from "react";
+import { createPortal } from "react-dom";
+import {
+  Box,
+  IconButton,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
+import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
+import {
+  CASH_DENOMINATIONS,
+  parseCashCount,
+  sumCashDenominations,
+  type CashDenomination,
+  type CashDenominationCounts,
+} from "./cashCountDenominations";
+
+const formatPeso = (value: number): string =>
+  `₱${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(Math.max(value, min), max);
+
+const getTopInset = (): number => {
+  const banner = document.querySelector('[role="status"]');
+  if (!(banner instanceof HTMLElement)) return 8;
+  const rect = banner.getBoundingClientRect();
+  return rect.height > 0 ? Math.ceil(rect.bottom) + 8 : 8;
+};
+
+type CashCountPopupProps = {
+  open: boolean;
+  counts: CashDenominationCounts;
+  onCountsChange: (counts: CashDenominationCounts) => void;
+  onClose: () => void;
+};
+
+const CashCountPopup: React.FC<CashCountPopupProps> = ({
+  open,
+  counts,
+  onCountsChange,
+  onClose,
+}) => {
+  const paperRef = React.useRef<HTMLDivElement>(null);
+  const headerRef = React.useRef<HTMLDivElement>(null);
+  const positionRef = React.useRef({ x: 0, y: 0 });
+  const dragRef = React.useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const [position, setPosition] = React.useState({ x: 0, y: 0 });
+  const [placed, setPlaced] = React.useState(false);
+
+  const updatePosition = React.useCallback((next: { x: number; y: number }) => {
+    positionRef.current = next;
+    setPosition(next);
+  }, []);
+
+  const total = sumCashDenominations(counts);
+
+  const placeInitially = React.useCallback(() => {
+    const width = paperRef.current?.offsetWidth ?? 320;
+    const height = paperRef.current?.offsetHeight ?? 420;
+    const minY = getTopInset();
+    const x = clamp(window.innerWidth - width - 24, 8, window.innerWidth - 48);
+    const y = clamp(minY, minY, Math.max(minY, window.innerHeight - height - 8));
+    updatePosition({ x, y });
+    setPlaced(true);
+  }, [updatePosition]);
+
+  React.useLayoutEffect(() => {
+    if (!open) {
+      setPlaced(false);
+      return;
+    }
+    placeInitially();
+  }, [open, placeInitially]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const header = headerRef.current;
+    if (!header) return;
+
+    const moveTo = (clientX: number, clientY: number) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const width = paperRef.current?.offsetWidth ?? 320;
+      const height = paperRef.current?.offsetHeight ?? 420;
+      const minY = getTopInset();
+      const next = {
+        x: clamp(
+          drag.origX + (clientX - drag.startX),
+          8,
+          Math.max(8, window.innerWidth - width - 8),
+        ),
+        y: clamp(
+          drag.origY + (clientY - drag.startY),
+          minY,
+          Math.max(minY, window.innerHeight - height - 8),
+        ),
+      };
+      updatePosition(next);
+    };
+
+    const startDrag = (
+      clientX: number,
+      clientY: number,
+      target: EventTarget | null,
+    ) => {
+      if ((target as HTMLElement | null)?.closest("button")) return;
+      dragRef.current = {
+        startX: clientX,
+        startY: clientY,
+        origX: positionRef.current.x,
+        origY: positionRef.current.y,
+      };
+    };
+
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      startDrag(event.clientX, event.clientY, event.target);
+    };
+
+    const onMouseMove = (event: MouseEvent) => {
+      moveTo(event.clientX, event.clientY);
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      startDrag(touch.clientX, touch.clientY, event.target);
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch) return;
+      event.preventDefault();
+      moveTo(touch.clientX, touch.clientY);
+    };
+
+    const stopDrag = () => {
+      dragRef.current = null;
+    };
+
+    header.addEventListener("mousedown", onMouseDown);
+    header.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", stopDrag);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", stopDrag);
+    window.addEventListener("touchcancel", stopDrag);
+    return () => {
+      header.removeEventListener("mousedown", onMouseDown);
+      header.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", stopDrag);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", stopDrag);
+      window.removeEventListener("touchcancel", stopDrag);
+    };
+  }, [open, placed, updatePosition]);
+
+  const handleCountChange = (denom: CashDenomination, raw: string) => {
+    if (raw !== "" && !/^\d+$/.test(raw)) return;
+    onCountsChange({ ...counts, [denom]: raw });
+  };
+
+  if (!open) return null;
+
+  return createPortal(
+    <Paper
+      ref={paperRef}
+      elevation={8}
+      role="dialog"
+      aria-label="Cash count by denomination"
+      sx={{
+        position: "fixed",
+        left: position.x,
+        top: position.y,
+        zIndex: (theme) => theme.zIndex.modal + 2,
+        width: 320,
+        maxWidth: "calc(100vw - 16px)",
+        maxHeight: "calc(100vh - 56px)",
+        visibility: placed ? "visible" : "hidden",
+        overflow: "auto",
+      }}
+    >
+      <Box
+        ref={headerRef}
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 0.5,
+          px: 1,
+          py: 0.75,
+          cursor: "grab",
+          userSelect: "none",
+          borderBottom: "1px solid",
+          borderColor: "divider",
+          position: "sticky",
+          top: 0,
+          bgcolor: "background.paper",
+          zIndex: 1,
+          "&:active": { cursor: "grabbing" },
+        }}
+      >
+        <DragIndicatorIcon fontSize="small" color="action" />
+        <Typography sx={{ fontWeight: 700, flex: 1, fontSize: 14 }}>
+          Cash count
+        </Typography>
+        <IconButton
+          size="small"
+          aria-label="Close cash count"
+          onClick={onClose}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </Box>
+
+      <Stack spacing={1.25} sx={{ p: 1.5 }}>
+        {CASH_DENOMINATIONS.map((denom) => {
+          const lineTotal = denom * parseCashCount(counts[denom]);
+          return (
+            <Stack
+              key={denom}
+              direction="row"
+              spacing={1}
+              alignItems="center"
+            >
+              <Typography sx={{ width: 64, fontWeight: 700, flexShrink: 0 }}>
+                {denom.toLocaleString("en-US")}
+              </Typography>
+              <TextField
+                value={counts[denom]}
+                onChange={(e) => handleCountChange(denom, e.target.value)}
+                placeholder="0"
+                size="small"
+                inputProps={{
+                  inputMode: "numeric",
+                  "aria-label": `${denom} count`,
+                }}
+                sx={{ flex: 1 }}
+              />
+              <Typography
+                sx={{
+                  width: 88,
+                  textAlign: "right",
+                  fontSize: 13,
+                  color: "text.secondary",
+                  flexShrink: 0,
+                }}
+              >
+                {formatPeso(lineTotal)}
+              </Typography>
+            </Stack>
+          );
+        })}
+        <Box
+          sx={{
+            pt: 0.5,
+            borderTop: "1px solid",
+            borderColor: "divider",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <Typography sx={{ fontWeight: 700 }}>Total</Typography>
+          <Typography sx={{ fontWeight: 700 }}>{formatPeso(total)}</Typography>
+        </Box>
+      </Stack>
+    </Paper>,
+    document.body,
+  );
+};
+
+export default CashCountPopup;
