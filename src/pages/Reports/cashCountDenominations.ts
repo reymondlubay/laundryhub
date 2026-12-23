@@ -1,4 +1,4 @@
-export const CASH_DENOMINATIONS = [1000, 500, 200, 50, 20, 10, 5] as const;
+export const CASH_DENOMINATIONS = [1000, 500, 200, 100, 50, 20, 10, 5, 1] as const;
 
 export type CashDenomination = (typeof CASH_DENOMINATIONS)[number];
 
@@ -8,10 +8,12 @@ export const emptyCashDenominationCounts = (): CashDenominationCounts => ({
   1000: "",
   500: "",
   200: "",
+  100: "",
   50: "",
   20: "",
   10: "",
   5: "",
+  1: "",
 });
 
 export const hasCashDenominationInput = (
