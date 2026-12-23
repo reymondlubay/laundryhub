@@ -20,6 +20,17 @@ export const hasCashDenominationInput = (
   counts: CashDenominationCounts,
 ): boolean => CASH_DENOMINATIONS.some((denom) => counts[denom].trim() !== "");
 
+/** Digits and at most one decimal point (commas stripped). */
+export const sanitizeMoneyFieldInput = (raw: string): string => {
+  const stripped = raw.replace(/,/g, "").replace(/[^\d.]/g, "");
+  if (stripped === "") return "";
+  const dotIndex = stripped.indexOf(".");
+  if (dotIndex === -1) return stripped;
+  const intPart = stripped.slice(0, dotIndex);
+  const fracPart = stripped.slice(dotIndex + 1).replace(/\./g, "");
+  return `${intPart}.${fracPart}`;
+};
+
 export const parseCashCount = (raw: string): number => {
   const trimmed = raw.trim();
   if (trimmed === "") return 0;

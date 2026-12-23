@@ -47,6 +47,12 @@ const formatCurrency = (value: number): string =>
     maximumFractionDigits: 2,
   })}`;
 
+/** Share of gross sales; shows em dash when gross is zero. */
+const formatShareOfGross = (part: number, gross: number): string => {
+  if (gross <= 0) return "—";
+  return `${((part / gross) * 100).toFixed(1)}%`;
+};
+
 const toNumber = (value: unknown): number => {
   const num = Number(value ?? 0);
   return Number.isFinite(num) ? num : 0;
@@ -576,7 +582,9 @@ const SalesExpenseGraphReport: React.FC = () => {
                       Total Sales (Net of Discount)
                     </TableCell>
                     <TableCell align="right">Total Internal Expenses</TableCell>
+                    <TableCell align="right">Exp. %</TableCell>
                     <TableCell align="right">Sales (Net)</TableCell>
+                    <TableCell align="right">Sales %</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -589,8 +597,14 @@ const SalesExpenseGraphReport: React.FC = () => {
                       <TableCell align="right">
                         {formatCurrency(m.internalExpenses)}
                       </TableCell>
+                      <TableCell align="right">
+                        {formatShareOfGross(m.internalExpenses, m.grossSales)}
+                      </TableCell>
                       <TableCell align="right" sx={{ fontWeight: 600 }}>
                         {formatCurrency(m.netSales)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 600 }}>
+                        {formatShareOfGross(m.netSales, m.grossSales)}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -603,7 +617,13 @@ const SalesExpenseGraphReport: React.FC = () => {
                       {formatCurrency(totals24m.expenses)}
                     </TableCell>
                     <TableCell align="right" sx={{ fontWeight: 800 }}>
+                      {formatShareOfGross(totals24m.expenses, totals24m.gross)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 800 }}>
                       {formatCurrency(totals24m.net)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 800 }}>
+                      {formatShareOfGross(totals24m.net, totals24m.gross)}
                     </TableCell>
                   </TableRow>
                 </TableBody>

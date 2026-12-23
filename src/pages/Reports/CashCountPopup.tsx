@@ -36,8 +36,12 @@ const getTopInset = (): number => {
   return rect.height > 0 ? Math.ceil(rect.bottom) + 8 : 8;
 };
 
+const POPUP_GAP = 8;
+
 type CashCountPopupProps = {
   open: boolean;
+  /** Field the popup is opened from; used for initial placement. */
+  anchorRef?: React.RefObject<HTMLElement | null>;
   counts: CashDenominationCounts;
   onCountsChange: (counts: CashDenominationCounts) => void;
   onClearAll: () => void;
@@ -46,6 +50,7 @@ type CashCountPopupProps = {
 
 const CashCountPopup: React.FC<CashCountPopupProps> = ({
   open,
+  anchorRef,
   counts,
   onCountsChange,
   onClearAll,
@@ -74,11 +79,35 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
     const width = paperRef.current?.offsetWidth ?? 520;
     const height = paperRef.current?.offsetHeight ?? 320;
     const minY = getTopInset();
-    const x = clamp(window.innerWidth - width - 24, 8, window.innerWidth - 48);
-    const y = clamp(minY, minY, Math.max(minY, window.innerHeight - height - 8));
+    const maxY = Math.max(minY, window.innerHeight - height - 8);
+    const anchor = anchorRef?.current?.getBoundingClientRect();
+
+    let x: number;
+    let y: number;
+
+    if (anchor) {
+      x = clamp(
+        anchor.right - width,
+        8,
+        Math.max(8, window.innerWidth - width - 8),
+      );
+      const aboveY = anchor.top - height - POPUP_GAP;
+      const belowY = anchor.bottom + POPUP_GAP;
+      if (aboveY >= minY) {
+        y = clamp(aboveY, minY, maxY);
+      } else if (belowY <= maxY) {
+        y = clamp(belowY, minY, maxY);
+      } else {
+        y = clamp(aboveY, minY, maxY);
+      }
+    } else {
+      x = clamp(window.innerWidth - width - 24, 8, Math.max(8, window.innerWidth - width - 8));
+      y = clamp(minY, minY, maxY);
+    }
+
     updatePosition({ x, y });
     setPlaced(true);
-  }, [updatePosition]);
+  }, [anchorRef, updatePosition]);
 
   React.useLayoutEffect(() => {
     if (!open) {

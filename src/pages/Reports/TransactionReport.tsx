@@ -49,6 +49,7 @@ import CashCountPopup from "./CashCountPopup";
 import {
   emptyCashDenominationCounts,
   hasCashDenominationInput,
+  sanitizeMoneyFieldInput,
   sumCashDenominations,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
@@ -406,13 +407,14 @@ const TransactionReport: React.FC = () => {
     ),
   );
 
-  const [cashPanukliInput, setCashPanukliInput] = React.useState(
-    () => initialCashPersistedRef.current?.panukli ?? "",
+  const [cashPanukliInput, setCashPanukliInput] = React.useState(() =>
+    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.panukli ?? ""),
   );
-  const [cashOnHandInput, setCashOnHandInput] = React.useState(
-    () => initialCashPersistedRef.current?.cashOnHand ?? "",
+  const [cashOnHandInput, setCashOnHandInput] = React.useState(() =>
+    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.cashOnHand ?? ""),
   );
   const [cashCountPopupOpen, setCashCountPopupOpen] = React.useState(false);
+  const cashOnHandFieldRef = React.useRef<HTMLDivElement>(null);
   const [cashDenominationCounts, setCashDenominationCounts] =
     React.useState<CashDenominationCounts>(
       () =>
@@ -932,26 +934,41 @@ const TransactionReport: React.FC = () => {
                   <TextField
                     label="Initials / Panukli"
                     value={cashPanukliInput}
-                    onChange={(e) => setCashPanukliInput(e.target.value)}
+                    onChange={(e) =>
+                      setCashPanukliInput(
+                        sanitizeMoneyFieldInput(e.target.value),
+                      )
+                    }
                     placeholder="0"
                     size="small"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
+                    inputProps={{
+                      inputMode: "decimal",
+                      "aria-label": "Initials panukli amount",
+                    }}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <TextField
+                    ref={cashOnHandFieldRef}
                     label="Total cash on hand"
                     value={cashOnHandValue}
                     onChange={(e) => {
                       if (!cashDenominationActive) {
-                        setCashOnHandInput(e.target.value);
+                        setCashOnHandInput(
+                          sanitizeMoneyFieldInput(e.target.value),
+                        );
                       }
                     }}
                     placeholder="0"
                     size="small"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
+                    inputProps={{
+                      inputMode: "decimal",
+                      "aria-label": "Total cash on hand",
+                    }}
                     sx={
                       cashDenominationActive
                         ? {
@@ -1602,6 +1619,7 @@ const TransactionReport: React.FC = () => {
       )}
       <CashCountPopup
         open={cashCountPopupOpen}
+        anchorRef={cashOnHandFieldRef}
         counts={cashDenominationCounts}
         onCountsChange={handleCashDenominationCountsChange}
         onClearAll={clearCashCountFields}
