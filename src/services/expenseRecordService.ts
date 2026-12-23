@@ -13,6 +13,7 @@ export interface ExpenseRecord {
   pieces?: number | null;
   amount?: number | null;
   isExternalUsage?: boolean;
+  externalUsageDestination?: string | null;
   notes?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -24,6 +25,7 @@ export interface CreateInventoryExpensePayload {
   date: string;
   pieces: number;
   isExternalUsage?: boolean;
+  externalUsageDestination?: string | null;
   notes?: string;
 }
 
@@ -34,6 +36,7 @@ export interface CreateExpenseItemExpensePayload {
   amount: number;
   pieces?: number | null;
   isExternalUsage?: boolean;
+  externalUsageDestination?: string | null;
   notes?: string;
 }
 
@@ -49,6 +52,7 @@ export interface UpdateExpenseRecordPayload {
   pieces?: number | null;
   amount?: number | null;
   isExternalUsage?: boolean;
+  externalUsageDestination?: string | null;
   notes?: string | null;
 }
 
@@ -94,6 +98,13 @@ const normalize = (raw: unknown): ExpenseRecord => {
     isExternalUsage: Boolean(
       item.isExternalUsage ?? item.isexternalusage ?? false,
     ),
+    externalUsageDestination: (() => {
+      const raw =
+        item.externalUsageDestination ?? item.externalusagedestination;
+      if (raw == null || raw === "") return null;
+      const trimmed = String(raw).trim();
+      return trimmed || null;
+    })(),
     notes:
       item.notes == null
         ? null
@@ -171,6 +182,24 @@ const expenseRecordService = {
   delete: async (id: string): Promise<void> => {
     try {
       await axiosClient.delete(`${API_ROUTES.EXPENSE_RECORDS}/${id}`);
+    } catch (error: unknown) {
+      throw new Error(extractErrorMessage(error, API_ERRORS.SAVE_FAILED));
+    }
+  },
+
+  getExternalUsageDestinations: async (): Promise<string[]> => {
+    try {
+      const { data } = await axiosClient.get(
+        API_ROUTES.EXPENSE_EXTERNAL_USAGE_DESTINATIONS,
+      );
+      const rows = Array.isArray(data.destinations)
+        ? data.destinations
+        : Array.isArray(data.data?.destinations)
+          ? data.data.destinations
+          : [];
+      return rows
+        .map((name: unknown) => String(name ?? "").trim())
+        .filter(Boolean);
     } catch (error: unknown) {
       throw new Error(extractErrorMessage(error, API_ERRORS.SAVE_FAILED));
     }

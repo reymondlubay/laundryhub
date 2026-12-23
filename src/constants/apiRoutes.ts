@@ -14,6 +14,7 @@ export const API_ROUTES = {
   INVENTORY_RECORDS: "/inventory-records",
   EXPENSE_ITEMS: "/expense-items",
   EXPENSE_RECORDS: "/expense-records",
+  EXPENSE_EXTERNAL_USAGE_DESTINATIONS: "/expense-external-usage-destinations",
   FIXED_MONTHLY_EXPENSES: "/fixed-monthly-expenses",
   NOTIFICATION_MESSAGES: "/notification-messages",
   NOTIFICATION_MESSAGES_PENDING: "/notification-messages/pending",

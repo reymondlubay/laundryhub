@@ -92,6 +92,7 @@ type FormState = {
   pieces: string;
   amount: string;
   isExternalUsage: boolean;
+  externalUsageDestination: string;
   notes: string;
 };
 
@@ -101,8 +102,11 @@ const emptyForm = (): FormState => ({
   pieces: "",
   amount: "",
   isExternalUsage: false,
+  externalUsageDestination: "",
   notes: "",
 });
+
+const DEFAULT_EXTERNAL_USAGE_DESTINATIONS = ["Terminal", "Tagkawayan"];
 
 type SourceFilter = "all" | "inventory" | "expense";
 type UsageTypeFilter = "all" | "internal" | "external";
@@ -168,6 +172,9 @@ const RecordExpensePage: React.FC = () => {
     [],
   );
   const [records, setRecords] = useState<ExpenseRecord[]>([]);
+  const [externalUsageDestinations, setExternalUsageDestinations] = useState<
+    string[]
+  >(DEFAULT_EXTERNAL_USAGE_DESTINATIONS);
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -181,6 +188,7 @@ const RecordExpensePage: React.FC = () => {
 
   const [filterSource, setFilterSource] = useState<SourceFilter>("all");
   const [filterUsageType, setFilterUsageType] = useState<UsageTypeFilter>("all");
+  const [filterDestination, setFilterDestination] = useState<string>("all");
   const [filterNameOption, setFilterNameOption] = useState<ExpenseOption | null>(
     null,
   );
@@ -280,16 +288,21 @@ const RecordExpensePage: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const [invItems, expItems, invRecs, expRecs] = await Promise.all([
-        inventoryItemService.getAllForLookup(),
-        expenseItemService.getAllForLookup(),
-        inventoryRecordService.getAll(),
-        expenseRecordService.getAll(),
-      ]);
+      const [invItems, expItems, invRecs, expRecs, destinations] =
+        await Promise.all([
+          inventoryItemService.getAllForLookup(),
+          expenseItemService.getAllForLookup(),
+          inventoryRecordService.getAll(),
+          expenseRecordService.getAll(),
+          expenseRecordService.getExternalUsageDestinations(),
+        ]);
       setInventoryItems(invItems);
       setExpenseItems(expItems);
       setInventoryRecords(invRecs);
       setRecords(expRecs);
+      setExternalUsageDestinations(
+        destinations.length > 0 ? destinations : DEFAULT_EXTERNAL_USAGE_DESTINATIONS,
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : API_ERRORS.SAVE_FAILED);
     } finally {
@@ -317,6 +330,7 @@ const RecordExpensePage: React.FC = () => {
     records.length,
     filterSource,
     filterUsageType,
+    filterDestination,
     filterNameOption,
     filterDateFrom,
     filterDateTo,
@@ -420,6 +434,21 @@ const RecordExpensePage: React.FC = () => {
 
   const computedAmountPreview = computedLotAllocation.totalAmount;
 
+  const destinationFilterOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const name of externalUsageDestinations) {
+      const trimmed = name.trim();
+      if (trimmed) names.add(trimmed);
+    }
+    for (const r of records) {
+      const dest = r.externalUsageDestination?.trim();
+      if (dest) names.add(dest);
+    }
+    return [...names].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+  }, [externalUsageDestinations, records]);
+
   const filteredRecords = useMemo(() => {
     const bySource =
       filterSource === "all"
@@ -434,8 +463,17 @@ const RecordExpensePage: React.FC = () => {
     const byDate = byUsage.filter((r) =>
       isWithinDateRange(r.date, filterDateFrom, filterDateTo),
     );
-    if (!filterNameOption) return byDate;
-    return byDate.filter((r) => {
+    const byDestination =
+      filterDestination === "all"
+        ? byDate
+        : byDate.filter((r) => {
+            const dest = (r.externalUsageDestination ?? "").trim();
+            return (
+              dest.toLowerCase() === filterDestination.trim().toLowerCase()
+            );
+          });
+    if (!filterNameOption) return byDestination;
+    return byDestination.filter((r) => {
       if (filterNameOption.type === "inventory") {
         return (
           r.source === "inventory" && r.inventoryItemId === filterNameOption.id
@@ -446,6 +484,7 @@ const RecordExpensePage: React.FC = () => {
   }, [
     filterSource,
     filterUsageType,
+    filterDestination,
     filterNameOption,
     filterDateFrom,
     filterDateTo,
@@ -510,6 +549,7 @@ const RecordExpensePage: React.FC = () => {
       pieces: record.pieces == null ? "" : String(record.pieces),
       amount: record.amount == null ? "" : String(record.amount),
       isExternalUsage: Boolean(record.isExternalUsage),
+      externalUsageDestination: record.externalUsageDestination || "",
       notes: record.notes || "",
     });
     setDialogError(null);
@@ -555,7 +595,21 @@ const RecordExpensePage: React.FC = () => {
         }
       }
     }
+    if (form.isExternalUsage && !form.externalUsageDestination.trim()) {
+      return "Select a destination (e.g. Terminal, Tagkawayan) for non-internal usage.";
+    }
     return null;
+  };
+
+  const externalUsagePayloadFields = () => {
+    if (!form.isExternalUsage) {
+      return { isExternalUsage: false as const, externalUsageDestination: null };
+    }
+    const destination = form.externalUsageDestination.trim();
+    return {
+      isExternalUsage: true as const,
+      externalUsageDestination: destination,
+    };
   };
 
   const handleSubmit = async () => {
@@ -570,6 +624,8 @@ const RecordExpensePage: React.FC = () => {
       setDialogError(null);
       setError(null);
 
+      const usageFields = externalUsagePayloadFields();
+
       if (editing) {
         const payload: UpdateExpenseRecordPayload =
           form.option!.type === "inventory"
@@ -580,7 +636,7 @@ const RecordExpensePage: React.FC = () => {
                 date: form.date.toISOString(),
                 pieces: Number(form.pieces),
                 amount: null,
-                isExternalUsage: Boolean(form.isExternalUsage),
+                ...usageFields,
                 notes: form.notes.trim() || null,
               }
             : {
@@ -592,7 +648,7 @@ const RecordExpensePage: React.FC = () => {
                   ? Math.max(1, Math.floor(Number(form.pieces)))
                   : null,
                 amount: Number(form.amount),
-                isExternalUsage: Boolean(form.isExternalUsage),
+                ...usageFields,
                 notes: form.notes.trim() || null,
               };
         await expenseRecordService.update(editing.id, payload);
@@ -604,7 +660,7 @@ const RecordExpensePage: React.FC = () => {
                 inventoryItemId: form.option!.id,
                 date: form.date.toISOString(),
                 pieces: Number(form.pieces),
-                isExternalUsage: Boolean(form.isExternalUsage),
+                ...usageFields,
                 notes: form.notes.trim() || undefined,
               }
             : {
@@ -617,10 +673,23 @@ const RecordExpensePage: React.FC = () => {
                       pieces: Math.max(1, Math.floor(Number(form.pieces))),
                     }
                   : {}),
-                isExternalUsage: Boolean(form.isExternalUsage),
+                ...usageFields,
                 notes: form.notes.trim() || undefined,
               };
         await expenseRecordService.create(payload);
+      }
+
+      const destination = form.externalUsageDestination.trim();
+      if (form.isExternalUsage && destination) {
+        setExternalUsageDestinations((prev) => {
+          const exists = prev.some(
+            (name) => name.toLowerCase() === destination.toLowerCase(),
+          );
+          if (exists) return prev;
+          return [...prev, destination].sort((a, b) =>
+            a.localeCompare(b, undefined, { sensitivity: "base" }),
+          );
+        });
       }
 
       closeDialog();
@@ -739,6 +808,26 @@ const RecordExpensePage: React.FC = () => {
                 </Select>
               </FormControl>
             </Grid>
+            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+              <FormControl size="small" fullWidth>
+                <InputLabel id="expense-destination-filter-label">
+                  Destination
+                </InputLabel>
+                <Select
+                  labelId="expense-destination-filter-label"
+                  label="Destination"
+                  value={filterDestination}
+                  onChange={(e) => setFilterDestination(e.target.value)}
+                >
+                  <MenuItem value="all">All</MenuItem>
+                  {destinationFilterOptions.map((name) => (
+                    <MenuItem key={name} value={name}>
+                      {name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Grid>
           </Grid>
         </LocalizationProvider>
       </Paper>
@@ -807,7 +896,11 @@ const RecordExpensePage: React.FC = () => {
                                 : "-"}
                         </TableCell>
                         <TableCell align="center">
-                          {record.isExternalUsage ? "Yes" : "No"}
+                          {record.isExternalUsage
+                            ? record.externalUsageDestination
+                              ? `Yes (${record.externalUsageDestination})`
+                              : "Yes"
+                            : "No"}
                         </TableCell>
                         <TableCell>{record.notes || "-"}</TableCell>
                         <TableCell align="right">
@@ -1194,6 +1287,9 @@ const RecordExpensePage: React.FC = () => {
                         setForm((prev) => ({
                           ...prev,
                           isExternalUsage: e.target.checked,
+                          externalUsageDestination: e.target.checked
+                            ? prev.externalUsageDestination
+                            : "",
                         }))
                       }
                     />
@@ -1201,6 +1297,40 @@ const RecordExpensePage: React.FC = () => {
                   label="Is not internal usage"
                 />
               </Grid>
+
+              {form.isExternalUsage ? (
+                <Grid size={12}>
+                  <Autocomplete
+                    freeSolo
+                    options={externalUsageDestinations}
+                    value={form.externalUsageDestination}
+                    inputValue={form.externalUsageDestination}
+                    onChange={(_, value) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        externalUsageDestination:
+                          typeof value === "string" ? value : value ?? "",
+                      }))
+                    }
+                    onInputChange={(_, value) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        externalUsageDestination: value,
+                      }))
+                    }
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Destination"
+                        size="small"
+                        required
+                        placeholder="Select or type (e.g. Terminal, Tagkawayan)"
+                        helperText="Choose an existing destination or enter a new one."
+                      />
+                    )}
+                  />
+                </Grid>
+              ) : null}
             </Grid>
           </LocalizationProvider>
         </DialogContent>

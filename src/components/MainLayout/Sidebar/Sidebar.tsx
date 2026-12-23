@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Sidebar, Menu, MenuItem, SubMenu } from "react-pro-sidebar";
 import {
   FaArchive,
@@ -18,6 +19,67 @@ import route from "../../../constants/route";
 import { isAdmin } from "../../../utils/roleAccess";
 import "./sidebar.scss";
 import { useSidebar } from "./SidebarContext";
+
+type SidebarNavLink = {
+  to: string;
+  label: string;
+};
+
+function SidebarNavGroup({
+  label,
+  icon,
+  pathPrefix,
+  activePath,
+  items,
+  primary,
+  text,
+}: {
+  label: string;
+  icon: ReactNode;
+  pathPrefix: string;
+  activePath: string;
+  items: SidebarNavLink[];
+  primary: { main: string };
+  text: { primary: string };
+}) {
+  if (items.length === 0) return null;
+
+  const groupActive = activePath.startsWith(pathPrefix);
+
+  if (items.length === 1) {
+    const item = items[0];
+    return (
+      <MenuItem
+        component={<Link to={item.to} />}
+        icon={icon}
+        active={activePath === item.to}
+      >
+        {item.label}
+      </MenuItem>
+    );
+  }
+
+  return (
+    <SubMenu
+      label={label}
+      icon={icon}
+      defaultOpen={groupActive}
+      rootStyles={{
+        color: groupActive ? primary.main : text.primary,
+      }}
+    >
+      {items.map((item) => (
+        <MenuItem
+          key={item.to}
+          component={<Link to={item.to} />}
+          active={activePath === item.to}
+        >
+          {item.label}
+        </MenuItem>
+      ))}
+    </SubMenu>
+  );
+}
 
 export default function SidebarMenu() {
   const { darkMode } = useThemeContext();
@@ -135,57 +197,35 @@ export default function SidebarMenu() {
           Customer
         </MenuItem>
 
-        {isAdminUser && (
-          <SubMenu
+        {isAdminUser ? (
+          <SidebarNavGroup
             label="Inventory"
             icon={<FaWarehouse />}
-            defaultOpen={activePath.startsWith("/inventory")}
-            rootStyles={{
-              color: activePath.startsWith("/inventory")
-                ? primary.main
-                : text.primary,
-            }}
-          >
-            <MenuItem
-              component={<Link to={route.INVENTORY_ITEMS} />}
-              active={activePath === route.INVENTORY_ITEMS}
-            >
-              Inventory Items
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.INVENTORY_MANAGE} />}
-              active={activePath === route.INVENTORY_MANAGE}
-            >
-              Manage Inventory
-            </MenuItem>
-          </SubMenu>
-        )}
+            pathPrefix="/inventory"
+            activePath={activePath}
+            primary={primary}
+            text={text}
+            items={[
+              { to: route.INVENTORY_ITEMS, label: "Inventory Items" },
+              { to: route.INVENTORY_MANAGE, label: "Manage Inventory" },
+            ]}
+          />
+        ) : null}
 
-        <SubMenu
+        <SidebarNavGroup
           label="Expenses"
           icon={<FaMoneyBillWave />}
-          defaultOpen={activePath.startsWith("/expenses")}
-          rootStyles={{
-            color: activePath.startsWith("/expenses")
-              ? primary.main
-              : text.primary,
-          }}
-        >
-          {isAdminUser && (
-            <MenuItem
-              component={<Link to={route.EXPENSES_ITEMS} />}
-              active={activePath === route.EXPENSES_ITEMS}
-            >
-              Expense Items
-            </MenuItem>
-          )}
-          <MenuItem
-            component={<Link to={route.EXPENSES_RECORDS} />}
-            active={activePath === route.EXPENSES_RECORDS}
-          >
-            Record Expense
-          </MenuItem>
-        </SubMenu>
+          pathPrefix="/expenses"
+          activePath={activePath}
+          primary={primary}
+          text={text}
+          items={[
+            ...(isAdminUser
+              ? [{ to: route.EXPENSES_ITEMS, label: "Expense Items" }]
+              : []),
+            { to: route.EXPENSES_RECORDS, label: "Record Expense" },
+          ]}
+        />
 
         {!isAdminUser && (
           <>
@@ -199,91 +239,42 @@ export default function SidebarMenu() {
           </>
         )}
 
-        {isAdminUser && (
-          <SubMenu
+        {isAdminUser ? (
+          <SidebarNavGroup
             label="Report"
             icon={<FaFileAlt />}
-            defaultOpen={activePath.startsWith("/reports")}
-            rootStyles={{
-              color: activePath.startsWith("/reports")
-                ? primary.main
-                : text.primary,
-            }}
-          >
-            <MenuItem
-              component={<Link to={route.REPORT_TRANSACTION} />}
-              active={activePath === route.REPORT_TRANSACTION}
-            >
-              Transaction Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_TRANSACTION_SUMMARY} />}
-              active={activePath === route.REPORT_TRANSACTION_SUMMARY}
-            >
-              Transaction Summary
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_TRANSACTION_GRAPH_SUMMARY} />}
-              active={activePath === route.REPORT_TRANSACTION_GRAPH_SUMMARY}
-            >
-              Transaction Graph Summary
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_CUSTOMER} />}
-              active={activePath === route.REPORT_CUSTOMER}
-            >
-              Customer Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.INVENTORY_SUMMARY} />}
-              active={activePath === route.INVENTORY_SUMMARY}
-            >
-              Inventory Summary
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_INVENTORY} />}
-              active={activePath === route.REPORT_INVENTORY}
-            >
-              Inventory Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_EXPENSES} />}
-              active={activePath === route.REPORT_EXPENSES}
-            >
-              Expenses Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_SALES} />}
-              active={activePath === route.REPORT_SALES}
-            >
-              Sales Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_SALES_EXPENSE_GRAPH} />}
-              active={activePath === route.REPORT_SALES_EXPENSE_GRAPH}
-            >
-              Sales & Expense Graph
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_COLLECTION} />}
-              active={activePath === route.REPORT_COLLECTION}
-            >
-              Collection Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_LOAD} />}
-              active={activePath === route.REPORT_LOAD}
-            >
-              Load Report
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.REPORT_RECEIVE_RELEASE} />}
-              active={activePath === route.REPORT_RECEIVE_RELEASE}
-            >
-              Receive / Release Report
-            </MenuItem>
-          </SubMenu>
-        )}
+            pathPrefix="/reports"
+            activePath={activePath}
+            primary={primary}
+            text={text}
+            items={[
+              { to: route.REPORT_TRANSACTION, label: "Transaction Report" },
+              {
+                to: route.REPORT_TRANSACTION_SUMMARY,
+                label: "Transaction Summary",
+              },
+              {
+                to: route.REPORT_TRANSACTION_GRAPH_SUMMARY,
+                label: "Transaction Graph Summary",
+              },
+              { to: route.REPORT_CUSTOMER, label: "Customer Report" },
+              { to: route.INVENTORY_SUMMARY, label: "Inventory Summary" },
+              { to: route.REPORT_INVENTORY, label: "Inventory Report" },
+              { to: route.REPORT_EXPENSES, label: "Expenses Report" },
+              { to: route.REPORT_SALES, label: "Sales Report" },
+              {
+                to: route.REPORT_SALES_EXPENSE_GRAPH,
+                label: "Sales & Expense Graph",
+              },
+              { to: route.REPORT_COLLECTION, label: "Collection Report" },
+              { to: route.REPORT_LOAD, label: "Load Report" },
+              {
+                to: route.REPORT_RECEIVE_RELEASE,
+                label: "Receive / Release Report",
+              },
+            ]}
+          />
+        ) : null}
       </Menu>
 
       {/* EXTRA SECTION */}
@@ -332,95 +323,62 @@ export default function SidebarMenu() {
           </MenuItem>
         ) : null}
         {isAdminUser ? (
-          <SubMenu
+          <SidebarNavGroup
             label="Archive"
             icon={<FaArchive />}
-            defaultOpen={activePath.startsWith("/archive")}
-            rootStyles={{
-              color: activePath.startsWith("/archive")
-                ? primary.main
-                : text.primary,
-            }}
-          >
-            <MenuItem
-              component={<Link to={route.ARCHIVE_RECORD} />}
-              active={activePath === route.ARCHIVE_RECORD}
-            >
-              Archive record
-            </MenuItem>
-            <MenuItem
-              component={<Link to={route.ARCHIVE_LISTING} />}
-              active={activePath === route.ARCHIVE_LISTING}
-            >
-              Archive listing
-            </MenuItem>
-          </SubMenu>
+            pathPrefix="/archive"
+            activePath={activePath}
+            primary={primary}
+            text={text}
+            items={[
+              { to: route.ARCHIVE_RECORD, label: "Archive record" },
+              { to: route.ARCHIVE_LISTING, label: "Archive listing" },
+            ]}
+          />
         ) : null}
-        <SubMenu
+        <SidebarNavGroup
           label="Settings"
           icon={<FaWarehouse />}
-          defaultOpen={activePath.startsWith("/settings")}
-          rootStyles={{
-            color: activePath.startsWith("/settings")
-              ? primary.main
-              : text.primary,
-          }}
-        >
-          <MenuItem
-            component={<Link to={route.SETTINGS} />}
-            active={activePath === route.SETTINGS}
-          >
-            Database
-          </MenuItem>
-          {isAdminUser && (
-            <MenuItem
-              component={<Link to={route.SETTINGS_ADDONS_PRICING} />}
-              active={activePath === route.SETTINGS_ADDONS_PRICING}
-            >
-              Adons Pricing
-            </MenuItem>
-          )}
-          {isAdminUser && (
-            <MenuItem
-              component={<Link to={route.SETTINGS_FIXED_MONTHLY_EXPENSES} />}
-              active={activePath === route.SETTINGS_FIXED_MONTHLY_EXPENSES}
-            >
-              Fixed monthly expenses
-            </MenuItem>
-          )}
-          <MenuItem
-            component={<Link to={route.SETTINGS_NOTIFICATION_MESSAGES} />}
-            active={activePath === route.SETTINGS_NOTIFICATION_MESSAGES}
-          >
-            Notification messages
-          </MenuItem>
-          {isAdminUser && (
-            <MenuItem
-              component={<Link to={route.SETTINGS_ACTIVITY_LOG} />}
-              active={activePath === route.SETTINGS_ACTIVITY_LOG}
-            >
-              Activity log
-            </MenuItem>
-          )}
-          {isAdminUser && (
-            <MenuItem
-              component={<Link to={route.SETTINGS_DELETED_TRANSACTIONS} />}
-              active={activePath === route.SETTINGS_DELETED_TRANSACTIONS}
-            >
-              Deleted transactions
-            </MenuItem>
-          )}
-          {isAdminUser && (
-            <MenuItem
-              component={
-                <Link to={route.SETTINGS_MERGE_CUSTOMER_TRANSACTIONS} />
-              }
-              active={activePath === route.SETTINGS_MERGE_CUSTOMER_TRANSACTIONS}
-            >
-              Merge customer transactions
-            </MenuItem>
-          )}
-        </SubMenu>
+          pathPrefix="/settings"
+          activePath={activePath}
+          primary={primary}
+          text={text}
+          items={[
+            { to: route.SETTINGS, label: "Database" },
+            ...(isAdminUser
+              ? [
+                  {
+                    to: route.SETTINGS_ADDONS_PRICING,
+                    label: "Adons Pricing",
+                  },
+                  {
+                    to: route.SETTINGS_FIXED_MONTHLY_EXPENSES,
+                    label: "Fixed monthly expenses",
+                  },
+                ]
+              : []),
+            {
+              to: route.SETTINGS_NOTIFICATION_MESSAGES,
+              label: "Notification messages",
+            },
+            ...(isAdminUser
+              ? [
+                  {
+                    to: route.SETTINGS_ACTIVITY_LOG,
+                    label: "Activity log",
+                  },
+                  {
+                    to: route.SETTINGS_DELETED_TRANSACTIONS,
+                    label: "Deleted transactions",
+                  },
+                  {
+                    to: route.SETTINGS_MERGE_CUSTOMER_TRANSACTIONS,
+                    label: "Merge customer transactions",
+                  },
+                ]
+              : []),
+          ]}
+        />
       </Menu>
     </Sidebar>
   );
