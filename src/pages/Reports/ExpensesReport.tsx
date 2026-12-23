@@ -32,6 +32,11 @@ import expenseItemService, {
 import expenseRecordService, {
   type ExpenseRecord,
 } from "../../services/expenseRecordService";
+import ReportPieChart from "../../components/ReportPieChart/ReportPieChart";
+import fixedMonthlyExpenseService, {
+  getFixedMonthlyTotalForMonth,
+  type FixedMonthlyExpense,
+} from "../../services/fixedMonthlyExpenseService";
 
 type FilterOption = {
   key: string;
@@ -88,6 +93,67 @@ const isWithinRange = (dateValue: string | undefined, from: Dayjs, to: Dayjs) =>
   return sameOrAfter(date, from) && sameOrBefore(date, to);
 };
 
+const monthKeysInRange = (from: Dayjs, to: Dayjs): string[] => {
+  const range = normalizeRange(from, to);
+  const keys: string[] = [];
+  let cursor = range.from.startOf("month");
+  const end = range.to.startOf("month");
+  while (cursor.isBefore(end) || cursor.isSame(end, "month")) {
+    keys.push(cursor.format("YYYY-MM"));
+    cursor = cursor.add(1, "month");
+  }
+  return keys;
+};
+
+/** Fixed monthly lines for consolidated view / pie (matches month snapshot rules elsewhere). */
+const fixedConsolidatedLinesForRange = (
+  from: Dayjs,
+  to: Dayjs,
+  items: FixedMonthlyExpense[],
+  monthSnapshots: Record<string, number>,
+): Pick<ConsolidatedRow, "expenseName" | "totalAmount">[] => {
+  const currentMonthKey = dayjs().format("YYYY-MM");
+  const byItemId = new Map<string, number>();
+  let historicalTotal = 0;
+
+  for (const monthKey of monthKeysInRange(from, to)) {
+    if (monthKey >= currentMonthKey) {
+      for (const item of items) {
+        if (!item.isActive) continue;
+        const amt = Number.isFinite(item.monthlyAmount)
+          ? item.monthlyAmount
+          : 0;
+        if (amt <= 0) continue;
+        byItemId.set(item.id, (byItemId.get(item.id) ?? 0) + amt);
+      }
+    } else {
+      historicalTotal += getFixedMonthlyTotalForMonth(
+        items,
+        monthKey,
+        monthSnapshots,
+      );
+    }
+  }
+
+  const lines: Pick<ConsolidatedRow, "expenseName" | "totalAmount">[] = [];
+  for (const item of items) {
+    const total = byItemId.get(item.id) ?? 0;
+    if (total > 0) {
+      lines.push({
+        expenseName: `[Fixed] ${item.name}`,
+        totalAmount: total,
+      });
+    }
+  }
+  if (historicalTotal > 0) {
+    lines.push({
+      expenseName: "[Fixed] Monthly fixed (historical)",
+      totalAmount: historicalTotal,
+    });
+  }
+  return lines;
+};
+
 /**
  * Backdated = expense calendar day is strictly before the day the row was created.
  * Time-of-day on the expense timestamp is ignored for this rule.
@@ -128,21 +194,109 @@ const recordToReportRow = (
   };
 };
 
+const buildReportRowsForRange = (
+  records: ExpenseRecord[],
+  from: Dayjs,
+  to: Dayjs,
+  usageType: UsageTypeFilter,
+  selectedOption: FilterOption | null,
+  inventoryItemById: Map<string, InventoryItem>,
+  expenseItemById: Map<string, ExpenseItem>,
+): ReportRow[] => {
+  const range = normalizeRange(from, to);
+  const inRange = records.filter((r) =>
+    isWithinRange(r.date, range.from, range.to),
+  );
+  const byType =
+    usageType === "internal"
+      ? inRange.filter((r) => !r.isExternalUsage)
+      : usageType === "external"
+        ? inRange.filter((r) => Boolean(r.isExternalUsage))
+        : inRange;
+  const byItem = selectedOption
+    ? byType.filter((r) => {
+        if (selectedOption.type === "inventory") {
+          return (
+            r.source === "inventory" && r.inventoryItemId === selectedOption.id
+          );
+        }
+        return r.source === "expense" && r.expenseItemId === selectedOption.id;
+      })
+    : byType;
+
+  const rows = byItem.map((r) =>
+    recordToReportRow(r, inventoryItemById, expenseItemById),
+  );
+  rows.sort((a, b) => {
+    const ta = dayjs(a.date).isValid() ? dayjs(a.date).valueOf() : 0;
+    const tb = dayjs(b.date).isValid() ? dayjs(b.date).valueOf() : 0;
+    if (ta !== tb) return tb - ta;
+    return a.expenseName.localeCompare(b.expenseName);
+  });
+  return rows;
+};
+
+const buildConsolidatedRows = (
+  rowsForRange: ReportRow[],
+  from: Dayjs,
+  to: Dayjs,
+  includeFixed: boolean,
+  fixedMonthlyItems: FixedMonthlyExpense[],
+  fixedMonthlySnapshots: Record<string, number>,
+): ConsolidatedRow[] => {
+  const map = new Map<string, { pieces: number; amount: number }>();
+  for (const row of rowsForRange) {
+    const key = row.expenseName;
+    const prev = map.get(key) ?? { pieces: 0, amount: 0 };
+    map.set(key, {
+      pieces: prev.pieces + (row.pieces ?? 0),
+      amount: prev.amount + row.amount,
+    });
+  }
+  const consolidated = Array.from(map.entries()).map(([expenseName, agg]) => ({
+    expenseName,
+    totalPieces: agg.pieces,
+    totalAmount: agg.amount,
+  }));
+  if (includeFixed) {
+    for (const line of fixedConsolidatedLinesForRange(
+      from,
+      to,
+      fixedMonthlyItems,
+      fixedMonthlySnapshots,
+    )) {
+      consolidated.push({
+        expenseName: line.expenseName,
+        totalPieces: 0,
+        totalAmount: line.totalAmount,
+      });
+    }
+  }
+  consolidated.sort((a, b) => a.expenseName.localeCompare(b.expenseName));
+  return consolidated;
+};
+
 const ExpensesReport: React.FC = () => {
   const [inventoryItems, setInventoryItems] = React.useState<InventoryItem[]>(
     [],
   );
   const [expenseItems, setExpenseItems] = React.useState<ExpenseItem[]>([]);
   const [records, setRecords] = React.useState<ExpenseRecord[]>([]);
+  const [fixedMonthlyItems, setFixedMonthlyItems] = React.useState<
+    FixedMonthlyExpense[]
+  >([]);
+  const [fixedMonthlySnapshots, setFixedMonthlySnapshots] = React.useState<
+    Record<string, number>
+  >({});
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const [selectedOption, setSelectedOption] =
     React.useState<FilterOption | null>(null);
-  const [dateFrom, setDateFrom] = React.useState<Dayjs>(
-    dayjs().subtract(1, "month"),
+  const [dateFrom, setDateFrom] = React.useState<Dayjs>(() =>
+    dayjs().startOf("month"),
   );
-  const [dateTo, setDateTo] = React.useState<Dayjs>(dayjs());
+  const [dateTo, setDateTo] = React.useState<Dayjs>(() => dayjs());
   const [usageType, setUsageType] = React.useState<UsageTypeFilter>("internal");
 
   React.useEffect(() => {
@@ -150,14 +304,17 @@ const ExpensesReport: React.FC = () => {
       try {
         setLoading(true);
         setError(null);
-        const [invItems, expItems, expRecords] = await Promise.all([
+        const [invItems, expItems, expRecords, fixedBundle] = await Promise.all([
           inventoryItemService.getAllForLookup(),
           expenseItemService.getAllForLookup(),
           expenseRecordService.getAll(),
+          fixedMonthlyExpenseService.getAllWithSnapshots(),
         ]);
         setInventoryItems(invItems);
         setExpenseItems(expItems);
         setRecords(expRecords);
+        setFixedMonthlyItems(fixedBundle.items);
+        setFixedMonthlySnapshots(fixedBundle.monthSnapshots);
       } catch (err: unknown) {
         setError(
           err instanceof Error ? err.message : "Failed to load expenses report.",
@@ -198,75 +355,54 @@ const ExpensesReport: React.FC = () => {
     return [...inv, ...exp].sort((a, b) => a.label.localeCompare(b.label));
   }, [inventoryItems, expenseItems]);
 
-  const reportRows = React.useMemo<ReportRow[]>(() => {
-    const range = normalizeRange(dateFrom, dateTo);
+  const includeFixedInConsolidated =
+    usageType !== "external" && selectedOption == null;
 
-    const inRange = records.filter((r) => isWithinRange(r.date, range.from, range.to));
-
-    const byType =
-      usageType === "internal"
-        ? inRange.filter((r) => !r.isExternalUsage)
-        : usageType === "external"
-          ? inRange.filter((r) => Boolean(r.isExternalUsage))
-          : inRange;
-
-    const byItem = selectedOption
-      ? byType.filter((r) => {
-          if (selectedOption.type === "inventory") {
-            return (
-              r.source === "inventory" && r.inventoryItemId === selectedOption.id
-            );
-          }
-          return (
-            r.source === "expense" && r.expenseItemId === selectedOption.id
-          );
-        })
-      : byType;
-
-    const rows: ReportRow[] = byItem.map((r) =>
-      recordToReportRow(r, inventoryItemById, expenseItemById),
-    );
-
-    rows.sort((a, b) => {
-      const ta = dayjs(a.date).isValid() ? dayjs(a.date).valueOf() : 0;
-      const tb = dayjs(b.date).isValid() ? dayjs(b.date).valueOf() : 0;
-      if (ta !== tb) return tb - ta;
-      return a.expenseName.localeCompare(b.expenseName);
-    });
-
-    return rows;
-  }, [
-    dateFrom,
-    dateTo,
-    records,
-    selectedOption,
-    usageType,
-    inventoryItemById,
-    expenseItemById,
-  ]);
+  const reportRows = React.useMemo<ReportRow[]>(
+    () =>
+      buildReportRowsForRange(
+        records,
+        dateFrom,
+        dateTo,
+        usageType,
+        selectedOption,
+        inventoryItemById,
+        expenseItemById,
+      ),
+    [
+      dateFrom,
+      dateTo,
+      records,
+      selectedOption,
+      usageType,
+      inventoryItemById,
+      expenseItemById,
+    ],
+  );
 
   const totalAmount = React.useMemo(() => {
     return reportRows.reduce((sum, row) => sum + (row.amount || 0), 0);
   }, [reportRows]);
 
-  const consolidatedRows = React.useMemo<ConsolidatedRow[]>(() => {
-    const map = new Map<string, { pieces: number; amount: number }>();
-    for (const row of reportRows) {
-      const key = row.expenseName;
-      const prev = map.get(key) ?? { pieces: 0, amount: 0 };
-      map.set(key, {
-        pieces: prev.pieces + (row.pieces ?? 0),
-        amount: prev.amount + row.amount,
-      });
-    }
-    return Array.from(map.entries())
-      .map(([expenseName, agg]) => ({
-        expenseName,
-        totalPieces: agg.pieces,
-        totalAmount: agg.amount,
-      }))
-      .sort((a, b) => a.expenseName.localeCompare(b.expenseName));
-  }, [reportRows]);
+  const consolidatedRows = React.useMemo<ConsolidatedRow[]>(
+    () =>
+      buildConsolidatedRows(
+        reportRows,
+        dateFrom,
+        dateTo,
+        includeFixedInConsolidated,
+        fixedMonthlyItems,
+        fixedMonthlySnapshots,
+      ),
+    [
+      reportRows,
+      dateFrom,
+      dateTo,
+      includeFixedInConsolidated,
+      fixedMonthlyItems,
+      fixedMonthlySnapshots,
+    ],
+  );
 
   const backdatedRows = React.useMemo(() => {
     const range = normalizeRange(dateFrom, dateTo);
@@ -319,6 +455,46 @@ const ExpensesReport: React.FC = () => {
     );
   }, [consolidatedRows]);
 
+  const currentMonthLabel = dayjs().format("MMMM YYYY");
+
+  const consolidatedPieSlices = React.useMemo(() => {
+    const from = dayjs().startOf("month");
+    const to = dayjs();
+    const monthRows = buildReportRowsForRange(
+      records,
+      from,
+      to,
+      usageType,
+      selectedOption,
+      inventoryItemById,
+      expenseItemById,
+    );
+    const monthConsolidated = buildConsolidatedRows(
+      monthRows,
+      from,
+      to,
+      includeFixedInConsolidated,
+      fixedMonthlyItems,
+      fixedMonthlySnapshots,
+    );
+    return monthConsolidated
+      .filter((row) => row.totalAmount > 0)
+      .map((row) => ({
+        label: row.expenseName,
+        value: row.totalAmount,
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [
+    records,
+    usageType,
+    selectedOption,
+    inventoryItemById,
+    expenseItemById,
+    includeFixedInConsolidated,
+    fixedMonthlyItems,
+    fixedMonthlySnapshots,
+  ]);
+
   return (
     <Box>
       <Typography variant="h5" sx={{ mb: 2, fontWeight: 700 }}>
@@ -350,7 +526,7 @@ const ExpensesReport: React.FC = () => {
                 label="Date From"
                 value={dateFrom}
                 onChange={(value) =>
-                  setDateFrom(value || dayjs().subtract(1, "month"))
+                  setDateFrom(value || dayjs().startOf("month"))
                 }
                 slotProps={{ textField: { size: "small", fullWidth: true } }}
               />
@@ -504,6 +680,15 @@ const ExpensesReport: React.FC = () => {
                 </TableBody>
               </Table>
             </TableContainer>
+            {consolidatedPieSlices.length > 0 ? (
+              <Box sx={{ mt: 2 }}>
+                <ReportPieChart
+                  title={`Expense share by item (consolidated) — ${currentMonthLabel}`}
+                  slices={consolidatedPieSlices}
+                  formatValue={(value) => currency.format(value)}
+                />
+              </Box>
+            ) : null}
           </Paper>
 
           <Paper sx={{ p: 2 }}>

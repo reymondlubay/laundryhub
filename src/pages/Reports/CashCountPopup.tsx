@@ -2,6 +2,8 @@ import React from "react";
 import { createPortal } from "react-dom";
 import {
   Box,
+  Button,
+  Grid,
   IconButton,
   Paper,
   Stack,
@@ -34,17 +36,24 @@ const getTopInset = (): number => {
   return rect.height > 0 ? Math.ceil(rect.bottom) + 8 : 8;
 };
 
+const POPUP_GAP = 8;
+
 type CashCountPopupProps = {
   open: boolean;
+  /** Field the popup is opened from; used for initial placement. */
+  anchorRef?: React.RefObject<HTMLElement | null>;
   counts: CashDenominationCounts;
   onCountsChange: (counts: CashDenominationCounts) => void;
+  onClearAll: () => void;
   onClose: () => void;
 };
 
 const CashCountPopup: React.FC<CashCountPopupProps> = ({
   open,
+  anchorRef,
   counts,
   onCountsChange,
+  onClearAll,
   onClose,
 }) => {
   const paperRef = React.useRef<HTMLDivElement>(null);
@@ -67,14 +76,38 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
   const total = sumCashDenominations(counts);
 
   const placeInitially = React.useCallback(() => {
-    const width = paperRef.current?.offsetWidth ?? 320;
-    const height = paperRef.current?.offsetHeight ?? 420;
+    const width = paperRef.current?.offsetWidth ?? 520;
+    const height = paperRef.current?.offsetHeight ?? 320;
     const minY = getTopInset();
-    const x = clamp(window.innerWidth - width - 24, 8, window.innerWidth - 48);
-    const y = clamp(minY, minY, Math.max(minY, window.innerHeight - height - 8));
+    const maxY = Math.max(minY, window.innerHeight - height - 8);
+    const anchor = anchorRef?.current?.getBoundingClientRect();
+
+    let x: number;
+    let y: number;
+
+    if (anchor) {
+      x = clamp(
+        anchor.right - width,
+        8,
+        Math.max(8, window.innerWidth - width - 8),
+      );
+      const aboveY = anchor.top - height - POPUP_GAP;
+      const belowY = anchor.bottom + POPUP_GAP;
+      if (aboveY >= minY) {
+        y = clamp(aboveY, minY, maxY);
+      } else if (belowY <= maxY) {
+        y = clamp(belowY, minY, maxY);
+      } else {
+        y = clamp(aboveY, minY, maxY);
+      }
+    } else {
+      x = clamp(window.innerWidth - width - 24, 8, Math.max(8, window.innerWidth - width - 8));
+      y = clamp(minY, minY, maxY);
+    }
+
     updatePosition({ x, y });
     setPlaced(true);
-  }, [updatePosition]);
+  }, [anchorRef, updatePosition]);
 
   React.useLayoutEffect(() => {
     if (!open) {
@@ -92,8 +125,8 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
     const moveTo = (clientX: number, clientY: number) => {
       const drag = dragRef.current;
       if (!drag) return;
-      const width = paperRef.current?.offsetWidth ?? 320;
-      const height = paperRef.current?.offsetHeight ?? 420;
+      const width = paperRef.current?.offsetWidth ?? 520;
+      const height = paperRef.current?.offsetHeight ?? 320;
       const minY = getTopInset();
       const next = {
         x: clamp(
@@ -173,6 +206,49 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
     onCountsChange({ ...counts, [denom]: raw });
   };
 
+  const denominationColumns = React.useMemo(() => {
+    const midpoint = Math.ceil(CASH_DENOMINATIONS.length / 2);
+    return [
+      CASH_DENOMINATIONS.slice(0, midpoint),
+      CASH_DENOMINATIONS.slice(midpoint),
+    ];
+  }, []);
+
+  const renderDenominationRow = (denom: CashDenomination) => {
+    const lineTotal = denom * parseCashCount(counts[denom]);
+    return (
+      <Stack key={denom} direction="row" spacing={0.75} alignItems="center">
+        <Typography
+          sx={{ width: 40, fontWeight: 700, flexShrink: 0, fontSize: 13 }}
+        >
+          {denom.toLocaleString("en-US")}
+        </Typography>
+        <TextField
+          value={counts[denom]}
+          onChange={(e) => handleCountChange(denom, e.target.value)}
+          placeholder="0"
+          size="small"
+          inputProps={{
+            inputMode: "numeric",
+            "aria-label": `${denom} count`,
+          }}
+          sx={{ flex: 1, minWidth: 0 }}
+        />
+        <Typography
+          sx={{
+            width: 72,
+            textAlign: "right",
+            fontSize: 11,
+            color: "text.secondary",
+            flexShrink: 0,
+          }}
+        >
+          {formatPeso(lineTotal)}
+        </Typography>
+      </Stack>
+    );
+  };
+
   if (!open) return null;
 
   return createPortal(
@@ -186,7 +262,7 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
         left: position.x,
         top: position.y,
         zIndex: (theme) => theme.zIndex.modal + 2,
-        width: 320,
+        width: 520,
         maxWidth: "calc(100vw - 16px)",
         maxHeight: "calc(100vh - 56px)",
         visibility: placed ? "visible" : "hidden",
@@ -226,43 +302,13 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
       </Box>
 
       <Stack spacing={1.25} sx={{ p: 1.5 }}>
-        {CASH_DENOMINATIONS.map((denom) => {
-          const lineTotal = denom * parseCashCount(counts[denom]);
-          return (
-            <Stack
-              key={denom}
-              direction="row"
-              spacing={1}
-              alignItems="center"
-            >
-              <Typography sx={{ width: 64, fontWeight: 700, flexShrink: 0 }}>
-                {denom.toLocaleString("en-US")}
-              </Typography>
-              <TextField
-                value={counts[denom]}
-                onChange={(e) => handleCountChange(denom, e.target.value)}
-                placeholder="0"
-                size="small"
-                inputProps={{
-                  inputMode: "numeric",
-                  "aria-label": `${denom} count`,
-                }}
-                sx={{ flex: 1 }}
-              />
-              <Typography
-                sx={{
-                  width: 88,
-                  textAlign: "right",
-                  fontSize: 13,
-                  color: "text.secondary",
-                  flexShrink: 0,
-                }}
-              >
-                {formatPeso(lineTotal)}
-              </Typography>
-            </Stack>
-          );
-        })}
+        <Grid container spacing={1.5}>
+          {denominationColumns.map((column, columnIndex) => (
+            <Grid key={columnIndex} size={{ xs: 12, sm: 6 }}>
+              <Stack spacing={1}>{column.map(renderDenominationRow)}</Stack>
+            </Grid>
+          ))}
+        </Grid>
         <Box
           sx={{
             pt: 0.5,
@@ -276,6 +322,15 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
           <Typography sx={{ fontWeight: 700 }}>Total</Typography>
           <Typography sx={{ fontWeight: 700 }}>{formatPeso(total)}</Typography>
         </Box>
+        <Button
+          size="small"
+          variant="outlined"
+          color="inherit"
+          onClick={onClearAll}
+          sx={{ mt: 0.5 }}
+        >
+          Clear
+        </Button>
       </Stack>
     </Paper>,
     document.body,

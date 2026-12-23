@@ -1719,24 +1719,34 @@ const Dashboard = () => {
                             label: "Gross",
                             hint: "Total gross sales",
                             value: currentMonthSales.grossSales,
+                            shareOfGross: false,
                           },
                           {
                             label: "Expenses",
                             hint: "All expenses, including fixed",
                             value: currentMonthSales.totalExpenses,
+                            shareOfGross: true,
                           },
                           {
                             label: "Total Amount of Sales (Net)",
                             hint: "Gross minus expenses",
                             value: currentMonthSales.netSales,
+                            shareOfGross: true,
                           },
                           {
                             label: "NET",
                             hint: "Total net, excluding receivables",
                             value: currentMonthSales.netCollected,
+                            shareOfGross: false,
                           },
                         ] as const
-                      ).map((metric) => (
+                      ).map((metric) => {
+                        const gross = currentMonthSales.grossSales;
+                        const shareLabel =
+                          metric.shareOfGross && gross > 0
+                            ? ` (${Math.round((metric.value / gross) * 100)}%)`
+                            : "";
+                        return (
                         <Box key={metric.label} sx={{ minWidth: 0 }}>
                           <Typography
                             variant="caption"
@@ -1748,6 +1758,7 @@ const Dashboard = () => {
                             }}
                           >
                             {metric.label}
+                            {shareLabel}
                           </Typography>
                           <Typography
                             sx={{
@@ -1764,7 +1775,8 @@ const Dashboard = () => {
                             {metric.hint}
                           </Typography>
                         </Box>
-                      ))}
+                        );
+                      })}
                     </Box>
                   ) : (
                     <Typography variant="body2" sx={{ color: titleColor }}>

@@ -23,6 +23,7 @@ import {
   Typography,
 } from "@mui/material";
 import CalculateOutlinedIcon from "@mui/icons-material/CalculateOutlined";
+import ClearIcon from "@mui/icons-material/Clear";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
@@ -48,9 +49,14 @@ import CashCountPopup from "./CashCountPopup";
 import {
   emptyCashDenominationCounts,
   hasCashDenominationInput,
+  sanitizeMoneyFieldInput,
   sumCashDenominations,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
+import {
+  loadCashCountPersisted,
+  saveCashCountPersisted,
+} from "./cashCountStorage";
 
 type PaymentModeTotals = {
   cash: number;
@@ -393,11 +399,50 @@ const TransactionReport: React.FC = () => {
   };
 
   /** Cash count vs system (cash-only; excludes GCash). */
-  const [cashPanukliInput, setCashPanukliInput] = React.useState("");
-  const [cashOnHandInput, setCashOnHandInput] = React.useState("");
+  const initialCashPersistedRef = React.useRef(loadCashCountPersisted());
+  const cashCountsFromPopupRef = React.useRef(
+    hasCashDenominationInput(
+      initialCashPersistedRef.current?.denominations ??
+        emptyCashDenominationCounts(),
+    ),
+  );
+
+  const [cashPanukliInput, setCashPanukliInput] = React.useState(() =>
+    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.panukli ?? ""),
+  );
+  const [cashOnHandInput, setCashOnHandInput] = React.useState(() =>
+    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.cashOnHand ?? ""),
+  );
   const [cashCountPopupOpen, setCashCountPopupOpen] = React.useState(false);
+  const cashOnHandFieldRef = React.useRef<HTMLDivElement>(null);
   const [cashDenominationCounts, setCashDenominationCounts] =
-    React.useState<CashDenominationCounts>(emptyCashDenominationCounts);
+    React.useState<CashDenominationCounts>(
+      () =>
+        initialCashPersistedRef.current?.denominations ??
+        emptyCashDenominationCounts(),
+    );
+
+  const handleCashDenominationCountsChange = React.useCallback(
+    (counts: CashDenominationCounts) => {
+      cashCountsFromPopupRef.current = true;
+      setCashDenominationCounts(counts);
+    },
+    [],
+  );
+
+  const clearCashCountFields = React.useCallback(() => {
+    cashCountsFromPopupRef.current = true;
+    setCashDenominationCounts(emptyCashDenominationCounts());
+    setCashOnHandInput("");
+  }, []);
+
+  React.useEffect(() => {
+    saveCashCountPersisted({
+      panukli: cashPanukliInput,
+      cashOnHand: cashOnHandInput,
+      denominations: cashDenominationCounts,
+    });
+  }, [cashPanukliInput, cashOnHandInput, cashDenominationCounts]);
 
   // Reset pages when filters change
   React.useEffect(() => {
@@ -646,10 +691,13 @@ const TransactionReport: React.FC = () => {
     : cashOnHandInput;
 
   React.useEffect(() => {
-    if (cashDenominationActive) {
-      setCashOnHandInput(String(cashDenominationTotal));
+    if (!cashCountsFromPopupRef.current) return;
+    if (hasCashDenominationInput(cashDenominationCounts)) {
+      setCashOnHandInput(String(sumCashDenominations(cashDenominationCounts)));
+    } else {
+      setCashOnHandInput("");
     }
-  }, [cashDenominationActive, cashDenominationTotal]);
+  }, [cashDenominationCounts]);
 
   const cashReconciliation = React.useMemo(() => {
     const systemCash = paymentSummary.totalPaymentCash;
@@ -886,26 +934,41 @@ const TransactionReport: React.FC = () => {
                   <TextField
                     label="Initials / Panukli"
                     value={cashPanukliInput}
-                    onChange={(e) => setCashPanukliInput(e.target.value)}
+                    onChange={(e) =>
+                      setCashPanukliInput(
+                        sanitizeMoneyFieldInput(e.target.value),
+                      )
+                    }
                     placeholder="0"
                     size="small"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
+                    inputProps={{
+                      inputMode: "decimal",
+                      "aria-label": "Initials panukli amount",
+                    }}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <TextField
+                    ref={cashOnHandFieldRef}
                     label="Total cash on hand"
                     value={cashOnHandValue}
                     onChange={(e) => {
                       if (!cashDenominationActive) {
-                        setCashOnHandInput(e.target.value);
+                        setCashOnHandInput(
+                          sanitizeMoneyFieldInput(e.target.value),
+                        );
                       }
                     }}
                     placeholder="0"
                     size="small"
                     fullWidth
                     InputLabelProps={{ shrink: true }}
+                    inputProps={{
+                      inputMode: "decimal",
+                      "aria-label": "Total cash on hand",
+                    }}
                     sx={
                       cashDenominationActive
                         ? {
@@ -918,7 +981,19 @@ const TransactionReport: React.FC = () => {
                     InputProps={{
                       readOnly: cashDenominationActive,
                       endAdornment: (
-                        <InputAdornment position="end">
+                        <InputAdornment position="end" sx={{ gap: 0.25 }}>
+                          {cashOnHandValue.trim() !== "" ||
+                          cashDenominationActive ? (
+                            <Tooltip title="Clear total and denomination counts">
+                              <IconButton
+                                size="small"
+                                aria-label="Clear total cash on hand"
+                                onClick={clearCashCountFields}
+                              >
+                                <ClearIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          ) : null}
                           <Tooltip title="Count cash by denomination">
                             <IconButton
                               size="small"
@@ -1544,8 +1619,10 @@ const TransactionReport: React.FC = () => {
       )}
       <CashCountPopup
         open={cashCountPopupOpen}
+        anchorRef={cashOnHandFieldRef}
         counts={cashDenominationCounts}
-        onCountsChange={setCashDenominationCounts}
+        onCountsChange={handleCashDenominationCountsChange}
+        onClearAll={clearCashCountFields}
         onClose={() => setCashCountPopupOpen(false)}
       />
     </Box>
