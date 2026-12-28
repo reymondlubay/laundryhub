@@ -606,6 +606,10 @@ const SalesReport: React.FC = () => {
               Total Internal Expenses - {formatCurrency(totals.totalExpenses)}
             </Typography>
             <Typography sx={{ fontWeight: 700, mt: 0.5 }}>
+              Total Amount of Sales (Net - Transfer) -{" "}
+              {formatCurrency(totals.netSales - totalTransferredSales)}
+            </Typography>
+            <Typography sx={{ fontWeight: 700 }}>
               Total Amount of Sales (Net) - {formatCurrency(totals.netSales)}
             </Typography>
             <Typography sx={{ pl: 2 }}>

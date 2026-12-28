@@ -973,6 +973,35 @@ const Dashboard = () => {
     });
   }, [adminMonthSales, transactions]);
 
+  const currentMonthTransferTotals = React.useMemo(() => {
+    const empty = { sales: 0, paid: 0, unpaid: 0 };
+    if (!isAdmin() || !adminMonthSales) return empty;
+    const month = dayjs();
+    return transactions.reduce((acc, transaction) => {
+      const received = getTransactionDate(transaction, "dateReceived");
+      if (!received) return acc;
+      const date = dayjs(received);
+      if (
+        !date.isValid() ||
+        !date.isSame(month, "month") ||
+        !date.isSame(month, "year")
+      ) {
+        return acc;
+      }
+      if (!isTransactionTransferred(transaction)) return acc;
+      const { totalPrice, totalPaid, balance } = getDashboardTransactionTotals(
+        transaction,
+        adminMonthSales.addonsPricing,
+      );
+      acc.sales += totalPrice;
+      acc.paid += Math.min(totalPrice, totalPaid);
+      acc.unpaid += balance;
+      return acc;
+    }, empty);
+  }, [adminMonthSales, transactions]);
+
+  const currentMonthTransferredSales = currentMonthTransferTotals.sales;
+
   const olderReceivables = React.useMemo(() => {
     if (
       !detailsOpen ||
@@ -993,6 +1022,71 @@ const Dashboard = () => {
       allTimeReceivables: priorReceivables + currentMonthSales.netReceivables,
     };
   }, [adminMonthSales, currentMonthSales, detailsLoading, detailsOpen, transactions]);
+
+  const transferredReceivableTotals = React.useMemo(() => {
+    if (
+      !detailsOpen ||
+      detailsLoading ||
+      !isAdmin() ||
+      !adminMonthSales
+    ) {
+      return null;
+    }
+    const monthStart = dayjs().startOf("month");
+    let priorUnpaid = 0;
+    let allTimeUnpaid = 0;
+    for (const transaction of activeTransactions) {
+      if (!isTransactionTransferred(transaction)) continue;
+      const { balance } = getDashboardTransactionTotals(
+        transaction,
+        adminMonthSales.addonsPricing,
+      );
+      if (balance <= 0) continue;
+      allTimeUnpaid += balance;
+      const received = getTransactionDate(transaction, "dateReceived");
+      const date = dayjs(received);
+      if (date.isValid() && date.isBefore(monthStart)) {
+        priorUnpaid += balance;
+      }
+    }
+    return { priorUnpaid, allTimeUnpaid };
+  }, [
+    activeTransactions,
+    adminMonthSales,
+    detailsLoading,
+    detailsOpen,
+  ]);
+
+  const previousTransferAmountTwoYears = React.useMemo(() => {
+    if (
+      !detailsOpen ||
+      detailsLoading ||
+      !isAdmin() ||
+      !adminMonthSales
+    ) {
+      return null;
+    }
+    const rangeStart = dayjs().subtract(2, "year").startOf("day");
+    const monthStart = dayjs().startOf("month");
+    let total = 0;
+    for (const transaction of transactions) {
+      if (!isTransactionTransferred(transaction)) continue;
+      const received = getTransactionDate(transaction, "dateReceived");
+      const date = dayjs(received);
+      if (!date.isValid()) continue;
+      if (date.isBefore(rangeStart) || !date.isBefore(monthStart)) continue;
+      total += getDashboardTransactionTotals(
+        transaction,
+        adminMonthSales.addonsPricing,
+      ).totalPrice;
+    }
+    return total;
+  }, [
+    adminMonthSales,
+    detailsLoading,
+    detailsOpen,
+    transactions,
+  ]);
 
   const receivableTransactionRows = React.useMemo(() => {
     if (
@@ -1841,8 +1935,77 @@ const Dashboard = () => {
                           metric.shareOfGross && gross > 0
                             ? ` (${Math.round((metric.value / gross) * 100)}%)`
                             : "";
+                        const netMinusTransfer =
+                          currentMonthSales.netSales -
+                          currentMonthTransferredSales;
+                        const netMinusTransferShare =
+                          gross > 0
+                            ? ` (${Math.round((netMinusTransfer / gross) * 100)}%)`
+                            : "";
                         return (
                         <Box key={metric.label} sx={{ minWidth: 0 }}>
+                          {metric.label === "Total Amount of Sales (Net)" ? (
+                            <Box sx={{ mb: 1.5 }}>
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  display: "block",
+                                  color: titleColor,
+                                  fontWeight: 600,
+                                  letterSpacing: 0.4,
+                                }}
+                              >
+                                Total Amount of Sales (Net - Transfer)
+                                {netMinusTransferShare}
+                              </Typography>
+                              <Typography
+                                sx={{
+                                  fontWeight: 700,
+                                  color: valueColor,
+                                  lineHeight: 1.15,
+                                  fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
+                              >
+                                {formatCurrency(netMinusTransfer)}
+                              </Typography>
+                              <Typography variant="caption" sx={{ color: titleColor }}>
+                                Net minus transferred sales
+                              </Typography>
+                            </Box>
+                          ) : null}
+                          {metric.label === "NET" ? (
+                            <Box sx={{ mb: 1.5 }}>
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  display: "block",
+                                  color: titleColor,
+                                  fontWeight: 600,
+                                  letterSpacing: 0.4,
+                                }}
+                              >
+                                NET - Transfer
+                              </Typography>
+                              <Typography
+                                sx={{
+                                  fontWeight: 700,
+                                  color: valueColor,
+                                  lineHeight: 1.15,
+                                  fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
+                              >
+                                {formatCurrency(
+                                  currentMonthSales.netCollected -
+                                    currentMonthTransferredSales,
+                                )}
+                              </Typography>
+                              <Typography variant="caption" sx={{ color: titleColor }}>
+                                Total net, excluding receivables and transferred sales
+                              </Typography>
+                            </Box>
+                          ) : null}
                           <Typography
                             variant="caption"
                             sx={{
@@ -1931,6 +2094,36 @@ const Dashboard = () => {
                   </Stack>
                   {currentMonthSales ? (
                     <Box sx={{ minWidth: 0 }}>
+                      <Box sx={{ mb: 1.5 }}>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: "block",
+                            color: titleColor,
+                            fontWeight: 600,
+                            letterSpacing: 0.4,
+                          }}
+                        >
+                          Receivables - Transfer
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontWeight: 700,
+                            color: valueColor,
+                            lineHeight: 1.15,
+                            fontSize: { xs: "1.35rem", sm: "1.6rem" },
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {formatCurrency(
+                            currentMonthSales.netReceivables -
+                              currentMonthTransferTotals.unpaid,
+                          )}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: titleColor }}>
+                          Unpaid balances this month, excluding transferred jobs
+                        </Typography>
+                      </Box>
                       <Typography
                         variant="caption"
                         sx={{
@@ -3028,6 +3221,18 @@ const Dashboard = () => {
                 >
                   <Box>
                     <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                      Receivables - Transfer (Previous months)
+                    </Typography>
+                    <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(
+                        olderReceivables.priorReceivables -
+                          (transferredReceivableTotals?.priorUnpaid ?? 0),
+                      )}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      Unpaid balances from previous months, excluding transferred jobs
+                    </Typography>
+                    <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600, mt: 1.5 }}>
                       Receivables (Previous months)
                     </Typography>
                     <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
@@ -3039,6 +3244,18 @@ const Dashboard = () => {
                   </Box>
                   <Box>
                     <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                      Total Receivables - Transfer (All time)
+                    </Typography>
+                    <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(
+                        olderReceivables.allTimeReceivables -
+                          (transferredReceivableTotals?.allTimeUnpaid ?? 0),
+                      )}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: titleColor }}>
+                      All unpaid balances, excluding transferred jobs
+                    </Typography>
+                    <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600, mt: 1.5 }}>
                       Total Receivables (All time)
                     </Typography>
                     <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
@@ -3056,6 +3273,37 @@ const Dashboard = () => {
               )}
               {olderReceivables ? (
                 <>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
+                      gap: 2,
+                      mt: 2,
+                    }}
+                  >
+                    <Box>
+                      <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                        Total transfer amount Previous month (At least 2 years)
+                      </Typography>
+                      <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                        {formatCurrency(previousTransferAmountTwoYears ?? 0)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: titleColor }}>
+                        Transferred sales before this month, from the last 2 years
+                      </Typography>
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" sx={{ display: "block", color: titleColor, fontWeight: 600 }}>
+                        Total transfer amount for current month
+                      </Typography>
+                      <Typography sx={{ fontWeight: 700, color: valueColor, fontSize: { xs: "1.35rem", sm: "1.6rem" }, fontVariantNumeric: "tabular-nums" }}>
+                        {formatCurrency(currentMonthTransferredSales)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: titleColor }}>
+                        Transferred sales received this month
+                      </Typography>
+                    </Box>
+                  </Box>
                   <Typography
                     variant="caption"
                     sx={{ display: "block", color: titleColor, mt: 2, mb: 1 }}
