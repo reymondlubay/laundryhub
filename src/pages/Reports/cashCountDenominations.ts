@@ -45,3 +45,8 @@ export const sumCashDenominations = (
     (sum, denom) => sum + denom * parseCashCount(counts[denom]),
     0,
   );
+
+export const sumCashCountWithAnyAmount = (
+  counts: CashDenominationCounts,
+  anyAmountRaw: string,
+): number => sumCashDenominations(counts) + parseCashCount(anyAmountRaw);

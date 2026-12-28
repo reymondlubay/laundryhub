@@ -61,8 +61,16 @@ import {
   listUnpaidReceivableTransactions,
 } from "../../utils/monthSalesTotals";
 import addonsPricingService, {
+  DEFAULT_ADDONS_PRICING,
   type AddonsPricing,
 } from "../../services/addonsPricingService";
+import { getTransactionAmountDue } from "../../utils/pricing";
+import {
+  hasTransactionRackLocation,
+  parseRackLocation,
+  rackLocationTitle,
+  RACK_LOCATION_COLUMN_HEADER,
+} from "../../constants/rackLocation";
 import expenseItemService, {
   type ExpenseItem,
 } from "../../services/expenseItemService";
@@ -81,6 +89,10 @@ import {
   isFullyPickedUp,
   transactionHadPickupOnDate,
 } from "../../utils/transactionPickup";
+import {
+  getTransactionLoadUnits,
+  sumLoadedTodayLoadsWithLoc,
+} from "../../utils/transactionLoadUnits";
 import { getTransactionTransferredAt } from "../../utils/transactionTransfer";
 import { getTopCustomersByLoadsForMonth } from "../../utils/customerMonthlyLoadRank";
 import {
@@ -88,6 +100,7 @@ import {
   listCustomersInactivePastDays,
   type InactiveCustomerRow,
 } from "../../utils/inactiveCustomers";
+import InactiveCustomersPanel from "./InactiveCustomersPanel";
 
 const DASHBOARD_AUTO_REFRESH_KEY = "laundryhub.dashboard.autoRefresh";
 const DASHBOARD_REFRESH_INTERVAL_MS = 30_000;
@@ -107,6 +120,12 @@ type DashboardCard = {
   secondaryParenCount?: number;
   /** Shown after the title as | N, using loads threshold color. */
   titleCount?: number;
+  /** When true, title count renders as (N) instead of | N. */
+  titleCountInParens?: boolean;
+  /** Count beside the first piped metric caption (e.g. Loads). */
+  primaryCaptionCount?: number;
+  /** Count beside the second piped metric caption (e.g. Transaction). */
+  secondaryCaptionCount?: number;
   icon: React.ReactNode;
   iconBg: string;
   iconColor: string;
@@ -195,6 +214,20 @@ const getTransactionLoads = (transaction: Transaction): number => {
   return details.reduce((sum, item) => sum + Number(item.loads || 0), 0);
 };
 
+const getDashboardTransactionTotals = (
+  transaction: Transaction,
+  addonsPricing: AddonsPricing,
+): { totalPrice: number; totalPaid: number; balance: number } => {
+  const payments = transaction.paymentDetails || [];
+  const totalPaid = payments.reduce(
+    (sum, payment) => sum + Number(payment.amount || 0),
+    0,
+  );
+  const totalPrice = getTransactionAmountDue(transaction, addonsPricing);
+  const balance = Math.max(totalPrice - totalPaid, 0);
+  return { totalPrice, totalPaid, balance };
+};
+
 const AnimatedCount: React.FC<{ value: number }> = ({ value }) => {
   const endValue = Math.max(0, Math.round(Number(value) || 0));
   const [displayValue, setDisplayValue] = React.useState(0);
@@ -253,6 +286,8 @@ const Dashboard = () => {
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [transactions, setTransactions] = React.useState<Transaction[]>([]);
+  const [dashboardAddonsPricing, setDashboardAddonsPricing] =
+    React.useState<AddonsPricing>(DEFAULT_ADDONS_PRICING);
   const [adminMonthSales, setAdminMonthSales] = React.useState<{
     addonsPricing: AddonsPricing;
     expenseItems: ExpenseItem[];
@@ -304,7 +339,10 @@ const Dashboard = () => {
     }
 
     try {
-      const transactionData = await transactionService.getAll();
+      const [transactionData, pricingData] = await Promise.all([
+        transactionService.getAll(),
+        addonsPricingService.get().catch(() => DEFAULT_ADDONS_PRICING),
+      ]);
       if (fetchSeqRef.current !== seq) return;
 
       const nextTransactions = transactionData.filter(
@@ -326,13 +364,11 @@ const Dashboard = () => {
 
       if (isAdmin()) {
         try {
-          const [pricingData, expItems, expRecords, fixedBundle] =
-            await Promise.all([
-              addonsPricingService.get(),
-              expenseItemService.getAllForLookup(),
-              expenseRecordService.getAll(),
-              fixedMonthlyExpenseService.getAllWithSnapshots(),
-            ]);
+          const [expItems, expRecords, fixedBundle] = await Promise.all([
+            expenseItemService.getAllForLookup(),
+            expenseRecordService.getAll(),
+            fixedMonthlyExpenseService.getAllWithSnapshots(),
+          ]);
           if (fetchSeqRef.current !== seq) return;
           nextAdminMonthSales = {
             addonsPricing: pricingData,
@@ -349,6 +385,7 @@ const Dashboard = () => {
 
       const apply = () => {
         setTransactions(nextTransactions);
+        setDashboardAddonsPricing(pricingData);
         if (nextAdminMonthSales !== undefined) {
           setAdminMonthSales(nextAdminMonthSales);
         }
@@ -900,6 +937,26 @@ const Dashboard = () => {
     [transferredTransactions],
   );
 
+  /** Today only: load units completed today that already have Loc set. */
+  const completedTodayLoadsWithLoc = React.useMemo(
+    () => sumLoadedTodayLoadsWithLoc(activeTransactions),
+    [activeTransactions],
+  );
+
+  const transferredWithLocStats = React.useMemo(() => {
+    let loads = 0;
+    let txCount = 0;
+    for (const transaction of transferredTransactions) {
+      if (!hasTransactionRackLocation(transaction)) continue;
+      loads += getTransactionLoadUnits(transaction);
+      txCount += 1;
+    }
+    return { loads, transactions: txCount };
+  }, [transferredTransactions]);
+
+  const pricingForTransferredTable =
+    adminMonthSales?.addonsPricing ?? dashboardAddonsPricing;
+
   const currentMonthSales = React.useMemo(() => {
     if (!isAdmin() || !adminMonthSales) return null;
     const shared = {
@@ -988,6 +1045,8 @@ const Dashboard = () => {
     {
       key: "todays-loaded",
       title: "Completed Loads",
+      titleCount: completedTodayLoadsWithLoc,
+      titleCountInParens: true,
       value: metrics.todaysLoaded,
       icon: <Inventory2OutlinedIcon />,
       iconBg: "#f6efe0",
@@ -1007,6 +1066,8 @@ const Dashboard = () => {
       value: totalTransferredLoads,
       secondaryValue: transferredTransactions.length,
       secondaryLabel: "Loads | Transaction",
+      primaryCaptionCount: transferredWithLocStats.loads,
+      secondaryCaptionCount: transferredWithLocStats.transactions,
       icon: <SwapHorizOutlinedIcon />,
       iconBg: "#f3e8ff",
       iconColor: "#7e22ce",
@@ -1455,18 +1516,32 @@ const Dashboard = () => {
                     >
                       {card.title}
                       {typeof card.titleCount === "number" ? (
-                        <>
-                          {" | "}
+                        card.titleCountInParens ? (
                           <Box
                             component="span"
-                            style={{
+                            sx={{
                               color: titleCountColor ?? titleColor,
                               fontWeight: 700,
                             }}
                           >
+                            {" ("}
                             <AnimatedCount value={card.titleCount} />
+                            {")"}
                           </Box>
-                        </>
+                        ) : (
+                          <>
+                            {" | "}
+                            <Box
+                              component="span"
+                              style={{
+                                color: titleCountColor ?? titleColor,
+                                fontWeight: 700,
+                              }}
+                            >
+                              <AnimatedCount value={card.titleCount} />
+                            </Box>
+                          </>
+                        )
                       ) : null}
                     </Typography>
                     {usePairedMetricLayout ? (
@@ -1528,6 +1603,16 @@ const Dashboard = () => {
                           </Typography>
                           <Typography variant="caption" sx={metricCaptionSx}>
                             {pairedLabels[0]}
+                            {typeof card.primaryCaptionCount === "number" ? (
+                              <Box
+                                component="span"
+                                sx={{ fontWeight: 700, color: "#f44336" }}
+                              >
+                                {" ("}
+                                {formatCount(card.primaryCaptionCount)}
+                                {")"}
+                              </Box>
+                            ) : null}
                           </Typography>
                         </Box>
                         <Box
@@ -1592,6 +1677,16 @@ const Dashboard = () => {
                           </Typography>
                           <Typography variant="caption" sx={metricCaptionSx}>
                             {pairedLabels[1]}
+                            {typeof card.secondaryCaptionCount === "number" ? (
+                              <Box
+                                component="span"
+                                sx={{ fontWeight: 700, color: "#f44336" }}
+                              >
+                                {" ("}
+                                {formatCount(card.secondaryCaptionCount)}
+                                {")"}
+                              </Box>
+                            ) : null}
                           </Typography>
                         </Box>
                       </Box>
@@ -2512,125 +2607,6 @@ const Dashboard = () => {
                   sx={{ mb: 1.5 }}
                 >
                   <Stack direction="row" spacing={0.75} alignItems="center">
-                    <SwapHorizOutlinedIcon
-                      sx={{ color: "#7e22ce", fontSize: 20 }}
-                    />
-                    <Typography
-                      variant="h6"
-                      sx={{
-                        fontWeight: 700,
-                        color: headingColor,
-                        fontSize: { xs: "1rem", sm: "1.25rem" },
-                      }}
-                    >
-                      Transferred
-                    </Typography>
-                  </Stack>
-                  <Typography variant="body2" sx={tableTotalLabelSx}>
-                    Transactions: {tableTotalNum(transferredTransactions.length)}
-                    {" | "}
-                    Loads: {tableTotalNum(totalTransferredLoads)}
-                  </Typography>
-                </Stack>
-                <TableContainer sx={{ maxHeight: "35vh" }}>
-                  <Table size="small" stickyHeader>
-                    <TableHead>
-                      <TableRow>
-                        {(
-                          [
-                            "Transaction Date",
-                            "Transferred Date",
-                            "Customer",
-                            "Pickup Date",
-                            "Loads",
-                          ] as const
-                        ).map((label) => (
-                          <TableCell
-                            key={label}
-                            align={label === "Loads" ? "right" : "left"}
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {label}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {transferredTransactions.length === 0 ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={5}
-                            align="center"
-                            sx={{ color: tableCellColor }}
-                          >
-                            No transfers today.
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        transferredTransactions.map((transaction) => {
-                          const transferredAt =
-                            getTransactionTransferredAt(transaction);
-                          const pickupAt =
-                            getLatestPickup(transaction)?.pickupDate ||
-                            getTransactionDate(transaction, "datePickup");
-                          const formatStamp = (value?: string | null) =>
-                            value && dayjs(value).isValid()
-                              ? dayjs(value).format("MM-DD-YY h:mm A")
-                              : "-";
-
-                          return (
-                            <TableRow key={`transferred-${transaction.id}`}>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {formatStamp(
-                                  getTransactionDate(transaction, "dateReceived"),
-                                )}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {formatStamp(transferredAt)}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {renderCustomerName(transaction)}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {formatStamp(pickupAt)}
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ color: tableCellColor }}
-                              >
-                                {formatCount(getTransactionLoads(transaction))}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
-            </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Paper
-                elevation={0}
-                sx={{
-                  p: { xs: 1.25, sm: 2 },
-                  borderRadius: 3,
-                  bgcolor: surfaceColor,
-                  border: `1px solid ${borderColor}`,
-                }}
-              >
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  sx={{ mb: 1.5 }}
-                >
-                  <Stack direction="row" spacing={0.75} alignItems="center">
                     <LocalShippingOutlinedIcon
                       sx={{ color: "#80a93a", fontSize: 20 }}
                     />
@@ -2746,6 +2722,178 @@ const Dashboard = () => {
                             </TableCell>
                           </TableRow>
                         ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Grid>
+            <Grid size={{ xs: 12 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  borderRadius: 3,
+                  bgcolor: surfaceColor,
+                  border: `1px solid ${borderColor}`,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  sx={{ mb: 1.5 }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <SwapHorizOutlinedIcon
+                      sx={{ color: "#7e22ce", fontSize: 20 }}
+                    />
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 700,
+                        color: headingColor,
+                        fontSize: { xs: "1rem", sm: "1.25rem" },
+                      }}
+                    >
+                      Transferred
+                    </Typography>
+                  </Stack>
+                  <Typography variant="body2" sx={tableTotalLabelSx}>
+                    Transactions: {tableTotalNum(transferredTransactions.length)}
+                    {" | "}
+                    Loads: {tableTotalNum(totalTransferredLoads)}
+                  </Typography>
+                </Stack>
+                <TableContainer sx={{ maxHeight: "35vh" }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        {(
+                          [
+                            "Transaction Date",
+                            "Transferred Date",
+                            "Customer",
+                            "Pickup Date",
+                            RACK_LOCATION_COLUMN_HEADER,
+                            "Price",
+                            "Loads",
+                          ] as const
+                        ).map((label) => (
+                          <TableCell
+                            key={label}
+                            align={
+                              label === "Loads" || label === "Price"
+                                ? "right"
+                                : "left"
+                            }
+                            sx={{
+                              bgcolor: tableHeadBg,
+                              color: tableHeadColor,
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {label}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {transferredTransactions.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={7}
+                            align="center"
+                            sx={{ color: tableCellColor }}
+                          >
+                            No transfers today.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        transferredTransactions.map((transaction) => {
+                          const transferredAt =
+                            getTransactionTransferredAt(transaction);
+                          const pickupAt =
+                            getLatestPickup(transaction)?.pickupDate ||
+                            getTransactionDate(transaction, "datePickup");
+                          const formatStamp = (value?: string | null) =>
+                            value && dayjs(value).isValid()
+                              ? dayjs(value).format("MM-DD-YY h:mm A")
+                              : "-";
+                          const txRow = transaction as unknown as Record<
+                            string,
+                            unknown
+                          >;
+                          const rackLoc = parseRackLocation(
+                            txRow.rackLocation ?? txRow.racklocation,
+                          );
+                          const { totalPrice, totalPaid, balance } =
+                            getDashboardTransactionTotals(
+                              transaction,
+                              pricingForTransferredTable,
+                            );
+                          const isFullyPaid = balance <= 0;
+
+                          return (
+                            <TableRow key={`transferred-${transaction.id}`}>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(
+                                  getTransactionDate(transaction, "dateReceived"),
+                                )}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(transferredAt)}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {renderCustomerName(transaction)}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {formatStamp(pickupAt)}
+                              </TableCell>
+                              <TableCell sx={{ color: tableCellColor }}>
+                                {rackLoc != null ? (
+                                  <Tooltip title={rackLocationTitle(rackLoc)}>
+                                    <span>{rackLoc}</span>
+                                  </Tooltip>
+                                ) : (
+                                  "-"
+                                )}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ color: tableCellColor }}
+                              >
+                                {isFullyPaid ? (
+                                  <Tooltip title="Paid">
+                                    <CheckCircleOutlineIcon
+                                      sx={{
+                                        fontSize: 18,
+                                        color: "#1d9a72",
+                                        verticalAlign: "middle",
+                                      }}
+                                    />
+                                  </Tooltip>
+                                ) : totalPaid <= 0 ? (
+                                  formatCurrency(totalPrice)
+                                ) : (
+                                  <Box
+                                    component="span"
+                                    sx={{ color: "#d32f2f", fontWeight: 600 }}
+                                  >
+                                    {formatCurrency(balance)}
+                                  </Box>
+                                )}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ color: tableCellColor }}
+                              >
+                                {formatCount(getTransactionLoads(transaction))}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
                       )}
                     </TableBody>
                   </Table>
@@ -3082,225 +3230,12 @@ const Dashboard = () => {
           ) : null}
           {!detailsLoading ? (
             <>
-              <Paper
-                elevation={0}
-                sx={{
-                  p: { xs: 1.25, sm: 2 },
-                  mb: 2,
-                  borderRadius: 3,
-                  bgcolor: surfaceColor,
-                  border: `1px solid ${borderColor}`,
-                }}
-              >
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  sx={{ mb: 1.5 }}
-                >
-                  <Stack direction="row" spacing={0.75} alignItems="center">
-                    <HourglassTopIcon sx={{ color: "#cf8b00", fontSize: 20 }} />
-                    <Typography
-                      variant="h6"
-                      sx={{
-                        fontWeight: 700,
-                        color: headingColor,
-                        fontSize: { xs: "1rem", sm: "1.25rem" },
-                      }}
-                    >
-                      No laundry in the past 7 days
-                    </Typography>
-                  </Stack>
-                  {!inactiveCustomersLoading && !inactiveCustomersError ? (
-                    <Typography variant="body2" sx={tableTotalLabelSx}>
-                      Customers:{" "}
-                      {tableTotalNum(inactiveCustomersPast7Days.length)}
-                    </Typography>
-                  ) : null}
-                </Stack>
-                {inactiveCustomersError ? (
-                  <Alert severity="error" sx={{ mb: 1 }}>
-                    {inactiveCustomersError}
-                  </Alert>
-                ) : null}
-                {inactiveCustomersLoading ? (
-                  <TableContainer sx={{ maxHeight: "35vh" }}>
-                    <Table size="small" stickyHeader>
-                      <TableHeaderSkeleton columns={5} />
-                      <TableSkeleton columns={5} rows={5} />
-                    </Table>
-                  </TableContainer>
-                ) : (
-                  <TableContainer sx={{ maxHeight: "35vh" }}>
-                    <Table size="small" stickyHeader>
-                      <TableHead>
-                        <TableRow>
-                          <TableCell
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Customer
-                          </TableCell>
-                          <TableCell
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Last Transaction Date
-                          </TableCell>
-                          <TableCell
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Last Load
-                          </TableCell>
-                          <TableCell
-                            align="right"
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Last Total Load
-                          </TableCell>
-                          <TableCell
-                            align="right"
-                            sx={{
-                              bgcolor: tableHeadBg,
-                              color: tableHeadColor,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Total Loads
-                          </TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {inactiveCustomersPast7Days.length === 0 ? (
-                          <TableRow>
-                            <TableCell
-                              colSpan={5}
-                              align="center"
-                              sx={{ color: tableCellColor }}
-                            >
-                              All recent customers brought laundry within 7
-                              days.
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          inactiveCustomersPast7Days.map((row) => (
-                            <TableRow key={`inactive-${row.customerId}`}>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {row.customerName}
-                              </TableCell>
-                              <TableCell sx={{ color: tableCellColor }}>
-                                {dayjs(row.lastTransactionDate).isValid()
-                                  ? dayjs(row.lastTransactionDate).format(
-                                      "MM-DD-YY h:mm A",
-                                    )
-                                  : "-"}
-                              </TableCell>
-                              <TableCell
-                                sx={{
-                                  color: tableCellColor,
-                                  whiteSpace: "nowrap",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {row.lastLoadAgo}
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ color: tableCellColor }}
-                              >
-                                {formatCount(row.lastTotalLoad)}
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ color: tableCellColor }}
-                              >
-                                <Box
-                                  sx={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    justifyContent: "flex-end",
-                                    gap: 0.75,
-                                    width: "100%",
-                                  }}
-                                >
-                                  <span>
-                                    {formatCount(row.totalLoads2Years)}
-                                  </span>
-                                  <Tooltip
-                                    title={
-                                      <Box
-                                        sx={{
-                                          display: "flex",
-                                          flexDirection: "column",
-                                          gap: 0.35,
-                                          fontSize: "0.875rem",
-                                        }}
-                                      >
-                                        <strong>Past 2 years</strong>
-                                        {row.loadsByYear.length === 0 ? (
-                                          <span>
-                                            No loads in the past 2 years.
-                                          </span>
-                                        ) : (
-                                          row.loadsByYear.map((entry) => (
-                                            <span
-                                              key={`${row.customerId}-${entry.year}`}
-                                            >
-                                              {entry.year}:{" "}
-                                              {formatCount(entry.loads)} load
-                                              {entry.loads === 1 ? "" : "s"}
-                                            </span>
-                                          ))
-                                        )}
-                                      </Box>
-                                    }
-                                    arrow
-                                  >
-                                    <Box
-                                      component="span"
-                                      sx={{
-                                        width: 18,
-                                        height: 18,
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        color: "#1d9a72",
-                                        cursor: "pointer",
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <HistoryIcon sx={{ fontSize: 16 }} />
-                                    </Box>
-                                  </Tooltip>
-                                </Box>
-                              </TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </Paper>
+              <InactiveCustomersPanel
+                rows={inactiveCustomersPast7Days}
+                loading={inactiveCustomersLoading}
+                error={inactiveCustomersError}
+                darkMode={darkMode}
+              />
 
               <Paper
                 elevation={0}

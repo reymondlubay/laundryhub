@@ -1,14 +1,15 @@
+import { PERSISTENCE_TTL_MS } from "../../utils/persistenceTtl";
 import {
   emptyCashDenominationCounts,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
 
 const STORAGE_KEY = "laundryhub-report-cash-count";
-const TTL_MS = 60 * 60 * 1000;
 
 export type CashCountPersisted = {
   panukli: string;
   cashOnHand: string;
+  anyAmount: string;
   denominations: CashDenominationCounts;
   savedAt: number;
 };
@@ -20,7 +21,7 @@ export const loadCashCountPersisted = (): CashCountPersisted | null => {
     const parsed = JSON.parse(raw) as CashCountPersisted;
     if (
       typeof parsed.savedAt !== "number" ||
-      Date.now() - parsed.savedAt > TTL_MS
+      Date.now() - parsed.savedAt > PERSISTENCE_TTL_MS
     ) {
       localStorage.removeItem(STORAGE_KEY);
       return null;
@@ -28,6 +29,7 @@ export const loadCashCountPersisted = (): CashCountPersisted | null => {
     return {
       panukli: String(parsed.panukli ?? ""),
       cashOnHand: String(parsed.cashOnHand ?? ""),
+      anyAmount: String(parsed.anyAmount ?? ""),
       denominations: {
         ...emptyCashDenominationCounts(),
         ...parsed.denominations,

@@ -4,6 +4,12 @@ import dayjs from "dayjs";
 import transactionService, {
   type Transaction,
 } from "../../../services/transactionService";
+import {
+  loadTransactionListFilters,
+  parsePersistedDate,
+  saveTransactionListFilters,
+  type TransactionQueryParamsPersisted,
+} from "../transactionListFilterStorage";
 
 export interface TransactionSearchState {
   searchText: string;
@@ -33,23 +39,40 @@ type TransactionQueryParams = {
   toDate?: string;
 };
 
-function defaultParams() {
+function defaultParams(): TransactionQueryParams {
   return {
     fromDate: dayjs().subtract(3, "month").format("YYYY-MM-DD"),
     toDate: dayjs().format("YYYY-MM-DD"),
   };
 }
 
+function initialAppliedParams(): TransactionQueryParams {
+  const persisted = loadTransactionListFilters();
+  if (persisted?.queryParams) {
+    return { ...persisted.queryParams };
+  }
+  return defaultParams();
+}
+
+const persistQueryParams = (params: TransactionQueryParamsPersisted) => {
+  saveTransactionListFilters({ queryParams: params });
+};
+
 export function useTransactionSearch(): TransactionSearchState {
-  const [searchText, setSearchText] = useState("");
-  const [dateFrom, setDateFrom] = useState<Dayjs | null>(null);
-  const [dateTo, setDateTo] = useState<Dayjs | null>(null);
+  const persisted = loadTransactionListFilters();
+  const [searchText, setSearchText] = useState(persisted?.searchText ?? "");
+  const [dateFrom, setDateFrom] = useState<Dayjs | null>(() =>
+    parsePersistedDate(persisted?.dateFrom ?? null),
+  );
+  const [dateTo, setDateTo] = useState<Dayjs | null>(() =>
+    parsePersistedDate(persisted?.dateTo ?? null),
+  );
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-  const appliedParamsRef = useRef<TransactionQueryParams>(defaultParams());
+  const appliedParamsRef = useRef<TransactionQueryParams>(initialAppliedParams());
 
   const fetchTransactions = useCallback(
     async (params?: TransactionQueryParams) => {
@@ -74,6 +97,14 @@ export function useTransactionSearch(): TransactionSearchState {
     },
     [],
   );
+
+  useEffect(() => {
+    saveTransactionListFilters({
+      searchText,
+      dateFrom: dateFrom?.isValid() ? dateFrom.format("YYYY-MM-DD") : null,
+      dateTo: dateTo?.isValid() ? dateTo.format("YYYY-MM-DD") : null,
+    });
+  }, [searchText, dateFrom, dateTo]);
 
   // Initial load using the last applied params (search/clear update appliedParamsRef).
   useEffect(() => {
@@ -119,12 +150,14 @@ export function useTransactionSearch(): TransactionSearchState {
         if (!useDefaultDateRange) {
           const params: TransactionQueryParams = {};
           appliedParamsRef.current = params;
+          persistQueryParams(params);
           await fetchTransactions(params);
           return;
         }
 
         const defaults = defaultParams();
         appliedParamsRef.current = defaults;
+        persistQueryParams(defaults);
         await fetchTransactions(defaults);
         return;
       }
@@ -136,6 +169,7 @@ export function useTransactionSearch(): TransactionSearchState {
       };
 
       appliedParamsRef.current = params;
+      persistQueryParams(params);
       await fetchTransactions(params);
     },
     [searchText, dateFrom, dateTo, fetchTransactions],
@@ -149,6 +183,7 @@ export function useTransactionSearch(): TransactionSearchState {
     if (!hasFrom && !hasTo) {
       const defaults = defaultParams();
       appliedParamsRef.current = defaults;
+      persistQueryParams(defaults);
       fetchTransactions(defaults);
       return;
     }
@@ -160,6 +195,7 @@ export function useTransactionSearch(): TransactionSearchState {
     };
 
     appliedParamsRef.current = params;
+    persistQueryParams(params);
     fetchTransactions(params);
   }, [dateFrom, dateTo, fetchTransactions]);
 
@@ -169,6 +205,7 @@ export function useTransactionSearch(): TransactionSearchState {
     setDateTo(null);
     const defaults = defaultParams();
     appliedParamsRef.current = defaults;
+    persistQueryParams(defaults);
     fetchTransactions(defaults);
   }, [fetchTransactions]);
 

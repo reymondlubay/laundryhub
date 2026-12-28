@@ -402,9 +402,18 @@ const transactionService = {
             const raw = row as unknown as Record<string, unknown>;
             return {
               ...normalized,
-              loadDetails: mapLoadDetails(raw.loadDetails, normalized),
-              paymentDetails: mapPaymentDetails(raw.paymentDetails, normalized),
-              pickupDetails: mapPickupDetails(raw.pickupDetails, normalized),
+              loadDetails: mapLoadDetails(
+                raw.loadDetails ?? raw.loaddetails ?? raw.load_details,
+                normalized,
+              ),
+              paymentDetails: mapPaymentDetails(
+                raw.paymentDetails ?? raw.paymentdetails,
+                normalized,
+              ),
+              pickupDetails: mapPickupDetails(
+                raw.pickupDetails ?? raw.pickupdetails,
+                normalized,
+              ),
             };
           })
         : [];

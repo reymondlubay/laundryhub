@@ -50,13 +50,18 @@ import {
   emptyCashDenominationCounts,
   hasCashDenominationInput,
   sanitizeMoneyFieldInput,
-  sumCashDenominations,
+  sumCashCountWithAnyAmount,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
 import {
   loadCashCountPersisted,
   saveCashCountPersisted,
 } from "./cashCountStorage";
+import {
+  loadTransactionReportFilters,
+  parsePersistedReportDay,
+  saveTransactionReportFilters,
+} from "./transactionReportFilterStorage";
 
 type PaymentModeTotals = {
   cash: number;
@@ -367,6 +372,9 @@ const getLatestPaymentDate = (
 
 const TransactionReport: React.FC = () => {
   const hideFilters = isEmployee();
+  const persistedReportFiltersRef = React.useRef(loadTransactionReportFilters());
+  const persistedReportFilters = persistedReportFiltersRef.current;
+
   const [customers, setCustomers] = React.useState<Customer[]>([]);
   const [transactions, setTransactions] = React.useState<Transaction[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -375,9 +383,16 @@ const TransactionReport: React.FC = () => {
     DEFAULT_ADDONS_PRICING,
   );
 
-  const [selectedCustomer, setSelectedCustomer] = React.useState<string>("");
-  const [dateFrom, setDateFrom] = React.useState<Dayjs>(dayjs());
-  const [dateTo, setDateTo] = React.useState<Dayjs>(dayjs());
+  const [selectedCustomer, setSelectedCustomer] = React.useState<string>(
+    persistedReportFilters?.selectedCustomer ?? "",
+  );
+  const [dateFrom, setDateFrom] = React.useState<Dayjs>(
+    () =>
+      parsePersistedReportDay(persistedReportFilters?.dateFrom) ?? dayjs(),
+  );
+  const [dateTo, setDateTo] = React.useState<Dayjs>(
+    () => parsePersistedReportDay(persistedReportFilters?.dateTo) ?? dayjs(),
+  );
 
   const [loadPage, setLoadPage] = React.useState(0);
   const [loadRowsPerPage, setLoadRowsPerPage] = React.useState(50);
@@ -404,11 +419,14 @@ const TransactionReport: React.FC = () => {
     hasCashDenominationInput(
       initialCashPersistedRef.current?.denominations ??
         emptyCashDenominationCounts(),
-    ),
+    ) || Boolean(initialCashPersistedRef.current?.anyAmount?.trim()),
   );
 
   const [cashPanukliInput, setCashPanukliInput] = React.useState(() =>
     sanitizeMoneyFieldInput(initialCashPersistedRef.current?.panukli ?? ""),
+  );
+  const [cashAnyAmountInput, setCashAnyAmountInput] = React.useState(() =>
+    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.anyAmount ?? ""),
   );
   const [cashOnHandInput, setCashOnHandInput] = React.useState(() =>
     sanitizeMoneyFieldInput(initialCashPersistedRef.current?.cashOnHand ?? ""),
@@ -430,19 +448,40 @@ const TransactionReport: React.FC = () => {
     [],
   );
 
+  const handleCashAnyAmountChange = React.useCallback((value: string) => {
+    cashCountsFromPopupRef.current = true;
+    setCashAnyAmountInput(value);
+  }, []);
+
   const clearCashCountFields = React.useCallback(() => {
     cashCountsFromPopupRef.current = true;
     setCashDenominationCounts(emptyCashDenominationCounts());
     setCashOnHandInput("");
+    setCashAnyAmountInput("");
   }, []);
 
   React.useEffect(() => {
     saveCashCountPersisted({
       panukli: cashPanukliInput,
       cashOnHand: cashOnHandInput,
+      anyAmount: cashAnyAmountInput,
       denominations: cashDenominationCounts,
     });
-  }, [cashPanukliInput, cashOnHandInput, cashDenominationCounts]);
+  }, [
+    cashPanukliInput,
+    cashOnHandInput,
+    cashAnyAmountInput,
+    cashDenominationCounts,
+  ]);
+
+  React.useEffect(() => {
+    if (hideFilters) return;
+    saveTransactionReportFilters({
+      selectedCustomer,
+      dateFrom: dateFrom.isValid() ? dateFrom.format("YYYY-MM-DD") : undefined,
+      dateTo: dateTo.isValid() ? dateTo.format("YYYY-MM-DD") : undefined,
+    });
+  }, [dateFrom, dateTo, hideFilters, selectedCustomer]);
 
   // Reset pages when filters change
   React.useEffect(() => {
@@ -682,30 +721,42 @@ const TransactionReport: React.FC = () => {
     };
   }, [addonsPricing, paymentRowsWithRangePayments]);
 
-  const cashDenominationActive = hasCashDenominationInput(
+  const cashDenominationActive =
+    hasCashDenominationInput(cashDenominationCounts) ||
+    cashAnyAmountInput.trim() !== "";
+  const cashDenominationTotal = sumCashCountWithAnyAmount(
     cashDenominationCounts,
+    cashAnyAmountInput,
   );
-  const cashDenominationTotal = sumCashDenominations(cashDenominationCounts);
   const cashOnHandValue = cashDenominationActive
     ? String(cashDenominationTotal)
     : cashOnHandInput;
 
   React.useEffect(() => {
     if (!cashCountsFromPopupRef.current) return;
-    if (hasCashDenominationInput(cashDenominationCounts)) {
-      setCashOnHandInput(String(sumCashDenominations(cashDenominationCounts)));
+    if (cashDenominationActive) {
+      setCashOnHandInput(
+        String(
+          sumCashCountWithAnyAmount(
+            cashDenominationCounts,
+            cashAnyAmountInput,
+          ),
+        ),
+      );
     } else {
       setCashOnHandInput("");
     }
-  }, [cashDenominationCounts]);
+  }, [cashAnyAmountInput, cashDenominationActive, cashDenominationCounts]);
 
   const cashReconciliation = React.useMemo(() => {
     const systemCash = paymentSummary.totalPaymentCash;
-    const panukli = parseMoneyInput(cashPanukliInput);
-    const onHand = parseMoneyInput(cashOnHandValue);
-    if (panukli === null || onHand === null) {
+    const panukliParsed = parseMoneyInput(cashPanukliInput);
+    const onHandParsed = parseMoneyInput(cashOnHandValue);
+    if (panukliParsed === null || onHandParsed === null) {
       return { short: 0, over: 0, countedCash: null as number | null };
     }
+    const panukli = panukliParsed;
+    const onHand = onHandParsed;
     const countedCash = onHand - panukli;
     if (countedCash < systemCash) {
       return {
@@ -1621,6 +1672,8 @@ const TransactionReport: React.FC = () => {
         open={cashCountPopupOpen}
         anchorRef={cashOnHandFieldRef}
         counts={cashDenominationCounts}
+        anyAmount={cashAnyAmountInput}
+        onAnyAmountChange={handleCashAnyAmountChange}
         onCountsChange={handleCashDenominationCountsChange}
         onClearAll={clearCashCountFields}
         onClose={() => setCashCountPopupOpen(false)}

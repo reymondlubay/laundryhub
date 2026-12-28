@@ -72,6 +72,33 @@ type CustomerReportRow = {
   balance: number;
 };
 
+type CustomerRankRow = {
+  rank: number;
+  customerId: string;
+  customerName: string;
+  lastTransactionDate: string | null;
+  totalTransactions: number;
+  totalLoads: number;
+  totalPaid: number;
+  totalBalance: number;
+  totalDiscount: number;
+};
+
+const RANKING_LOOKBACK_YEARS = 2;
+const STALE_LAST_TRANSACTION_DAYS = 14;
+
+const isLastTransactionMoreThanTwoWeeks = (
+  value: string | null | undefined,
+): boolean => {
+  if (!value) return false;
+  const last = dayjs(value);
+  if (!last.isValid()) return false;
+  return (
+    dayjs().startOf("day").diff(last.startOf("day"), "day") >
+    STALE_LAST_TRANSACTION_DAYS
+  );
+};
+
 const toNumber = (value: unknown): number => {
   const num = Number(value ?? 0);
   return Number.isFinite(num) ? num : 0;
@@ -174,6 +201,13 @@ const CustomerReport: React.FC = () => {
     tableContainerRef,
     onPageChange: makePageChange,
     onRowsPerPageChange: makeRowsChange,
+  } = usePaginatedTableScroll();
+  const [rankPage, setRankPage] = React.useState(0);
+  const [rankRowsPerPage, setRankRowsPerPage] = React.useState(20);
+  const {
+    tableContainerRef: rankTableContainerRef,
+    onPageChange: makeRankPageChange,
+    onRowsPerPageChange: makeRankRowsChange,
   } = usePaginatedTableScroll();
 
   type SortableColumn =
@@ -338,6 +372,97 @@ const CustomerReport: React.FC = () => {
 
     return rows;
   }, [reportRows, sortColumn, sortOrder]);
+
+  const rankingRange = React.useMemo(() => {
+    const to = dayjs().endOf("day");
+    const from = dayjs().subtract(RANKING_LOOKBACK_YEARS, "year").startOf("day");
+    return { from, to };
+  }, []);
+
+  const customerRankRows = React.useMemo<CustomerRankRow[]>(() => {
+    const rowsByCustomer = new Map<
+      string,
+      Omit<CustomerRankRow, "rank">
+    >();
+
+    transactions.forEach((transaction) => {
+      const txCustomerId = getTransactionCustomerId(transaction);
+      if (!txCustomerId) return;
+
+      const dateReceived = getTransactionDateReceived(transaction);
+      if (!dateReceived) return;
+      const receivedAt = dayjs(dateReceived);
+      if (!receivedAt.isValid()) return;
+      if (
+        receivedAt.isBefore(rankingRange.from) ||
+        receivedAt.isAfter(rankingRange.to)
+      ) {
+        return;
+      }
+
+      const customerName = toPascalCase(
+        transaction.customer?.name ||
+          customers.find((customer) => customer.id === txCustomerId)?.name ||
+          "-",
+      );
+
+      const current = rowsByCustomer.get(txCustomerId) || {
+        customerId: txCustomerId,
+        customerName,
+        lastTransactionDate: null,
+        totalTransactions: 0,
+        totalLoads: 0,
+        totalPaid: 0,
+        totalBalance: 0,
+        totalDiscount: 0,
+      };
+
+      const loadRows = getLoadRows(transaction);
+      const loads = loadRows.reduce((sum, row) => sum + toNumber(row.loads), 0);
+      const tx = transaction as TransactionWithLegacyFields;
+      const totalPrice = getTransactionAmountDue(
+        {
+          ...transaction,
+          grandtotal: tx.grandtotal,
+          loadsubtotal: tx.loadsubtotal,
+          addonssubtotal: tx.addonssubtotal,
+          loadDetails: loadRows,
+        },
+        addonsPricing,
+      );
+      const totalPaid = (transaction.paymentDetails || []).reduce(
+        (sum, payment) => sum + toNumber(payment.amount),
+        0,
+      );
+
+      current.totalTransactions += 1;
+      current.totalLoads += loads;
+      current.totalPaid += totalPaid;
+      current.totalDiscount += getTransactionDiscount(transaction);
+      current.totalBalance += Math.max(totalPrice - totalPaid, 0);
+
+      if (
+        !current.lastTransactionDate ||
+        receivedAt.isAfter(dayjs(current.lastTransactionDate))
+      ) {
+        current.lastTransactionDate = dateReceived;
+      }
+
+      rowsByCustomer.set(txCustomerId, current);
+    });
+
+    return Array.from(rowsByCustomer.values())
+      .sort((a, b) => {
+        if (b.totalTransactions !== a.totalTransactions) {
+          return b.totalTransactions - a.totalTransactions;
+        }
+        if (b.totalLoads !== a.totalLoads) {
+          return b.totalLoads - a.totalLoads;
+        }
+        return a.customerName.localeCompare(b.customerName);
+      })
+      .map((row, index) => ({ ...row, rank: index + 1 }));
+  }, [addonsPricing, customers, rankingRange, transactions]);
 
   const totals = React.useMemo(() => {
     return sortedReportRows.reduce(
@@ -609,6 +734,106 @@ const CustomerReport: React.FC = () => {
           </Box>
         </Paper>
       )}
+
+      {!loading ? (
+        <Paper sx={{ p: 2, mt: 2 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+            Customer Rank
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Ranked by transactions from{" "}
+            {rankingRange.from.format("MM-DD-YY")} to{" "}
+            {rankingRange.to.format("MM-DD-YY")} (last 2 years).
+          </Typography>
+          <TableContainer ref={rankTableContainerRef} sx={{ maxHeight: 520 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Rank</TableCell>
+                  <TableCell>Customer Name</TableCell>
+                  <TableCell>Last Transaction Date</TableCell>
+                  <TableCell align="right">Total Transactions</TableCell>
+                  <TableCell align="right">Total Loads</TableCell>
+                  <TableCell align="right">Total Paid</TableCell>
+                  <TableCell align="right">Total Balance</TableCell>
+                  <TableCell align="right">Total Discount</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {customerRankRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} align="center">
+                      No customer transactions in the last 2 years.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  customerRankRows
+                    .slice(
+                      rankPage * rankRowsPerPage,
+                      rankPage * rankRowsPerPage + rankRowsPerPage,
+                    )
+                    .map((row) => {
+                      const lastTransactionIsStale =
+                        isLastTransactionMoreThanTwoWeeks(
+                          row.lastTransactionDate,
+                        );
+                      return (
+                      <TableRow key={`rank-${row.customerId}`}>
+                        <TableCell>{row.rank}</TableCell>
+                        <TableCell>{row.customerName}</TableCell>
+                        <TableCell>
+                          <Box
+                            component="span"
+                            style={
+                              lastTransactionIsStale
+                                ? { color: "#f44336", fontWeight: 700 }
+                                : undefined
+                            }
+                          >
+                            {row.lastTransactionDate &&
+                            dayjs(row.lastTransactionDate).isValid()
+                              ? dayjs(row.lastTransactionDate).format(
+                                  "MM-DD-YY h:mm A",
+                                )
+                              : "-"}
+                          </Box>
+                        </TableCell>
+                        <TableCell align="right">
+                          {formatCount(row.totalTransactions)}
+                        </TableCell>
+                        <TableCell align="right">
+                          {formatCount(row.totalLoads)}
+                        </TableCell>
+                        <TableCell align="right">
+                          {formatCurrency(row.totalPaid)}
+                        </TableCell>
+                        <TableCell align="right">
+                          {formatCurrency(row.totalBalance)}
+                        </TableCell>
+                        <TableCell align="right">
+                          {formatCurrency(row.totalDiscount)}
+                        </TableCell>
+                      </TableRow>
+                      );
+                    })
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <TablePagination
+            rowsPerPageOptions={[20, 50, 100, 200]}
+            component="div"
+            count={customerRankRows.length}
+            rowsPerPage={rankRowsPerPage}
+            page={rankPage}
+            onPageChange={makeRankPageChange(setRankPage)}
+            onRowsPerPageChange={makeRankRowsChange(
+              setRankRowsPerPage,
+              setRankPage,
+            )}
+          />
+        </Paper>
+      ) : null}
     </Box>
   );
 };

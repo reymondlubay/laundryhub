@@ -7,6 +7,7 @@ import {
   MenuItem,
   Select,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -39,6 +40,7 @@ type TransactionListControlsProps = {
   priceMin: string;
   priceMax: string;
   priceRangeInvalid: boolean;
+  persistFilters: boolean;
   onShowPendingOnlyChange: (checked: boolean) => void;
   onShowReadyForPickupOnlyChange: (checked: boolean) => void;
   onShowUnpaidOnlyChange: (checked: boolean) => void;
@@ -49,6 +51,7 @@ type TransactionListControlsProps = {
   onLoadTypeFilterChange: (value: TransactionLoadTypeFilter) => void;
   onPriceMinChange: (value: string) => void;
   onPriceMaxChange: (value: string) => void;
+  onPersistFiltersChange: (checked: boolean) => void;
 };
 
 const compactPriceFieldSx = {
@@ -79,6 +82,7 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
   priceMin,
   priceMax,
   priceRangeInvalid,
+  persistFilters,
   onShowPendingOnlyChange,
   onShowReadyForPickupOnlyChange,
   onShowUnpaidOnlyChange,
@@ -89,6 +93,7 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
   onLoadTypeFilterChange,
   onPriceMinChange,
   onPriceMaxChange,
+  onPersistFiltersChange,
 }) => {
   return (
     <Box
@@ -288,6 +293,23 @@ const TransactionListControls: React.FC<TransactionListControlsProps> = ({
             label={
               <Typography variant="body2" sx={{ fontSize: "0.8125rem" }}>
                 Delivery
+              </Typography>
+            }
+          />
+
+          <FormControlLabel
+            sx={{ m: 0 }}
+            control={
+              <Switch
+                size="small"
+                checked={persistFilters}
+                onChange={(e) => onPersistFiltersChange(e.target.checked)}
+                inputProps={{ "aria-label": "Persist filters" }}
+              />
+            }
+            label={
+              <Typography variant="body2" sx={{ fontSize: "0.8125rem" }}>
+                Persist
               </Typography>
             }
           />

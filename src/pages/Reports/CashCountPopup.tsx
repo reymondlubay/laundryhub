@@ -15,7 +15,8 @@ import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import {
   CASH_DENOMINATIONS,
   parseCashCount,
-  sumCashDenominations,
+  sanitizeMoneyFieldInput,
+  sumCashCountWithAnyAmount,
   type CashDenomination,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
@@ -43,6 +44,8 @@ type CashCountPopupProps = {
   /** Field the popup is opened from; used for initial placement. */
   anchorRef?: React.RefObject<HTMLElement | null>;
   counts: CashDenominationCounts;
+  anyAmount: string;
+  onAnyAmountChange: (value: string) => void;
   onCountsChange: (counts: CashDenominationCounts) => void;
   onClearAll: () => void;
   onClose: () => void;
@@ -52,6 +55,8 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
   open,
   anchorRef,
   counts,
+  anyAmount,
+  onAnyAmountChange,
   onCountsChange,
   onClearAll,
   onClose,
@@ -73,7 +78,7 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
     setPosition(next);
   }, []);
 
-  const total = sumCashDenominations(counts);
+  const total = sumCashCountWithAnyAmount(counts, anyAmount);
 
   const placeInitially = React.useCallback(() => {
     const width = paperRef.current?.offsetWidth ?? 520;
@@ -206,13 +211,50 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
     onCountsChange({ ...counts, [denom]: raw });
   };
 
-  const denominationColumns = React.useMemo(() => {
+  const denominationRows = React.useMemo(() => {
     const midpoint = Math.ceil(CASH_DENOMINATIONS.length / 2);
-    return [
-      CASH_DENOMINATIONS.slice(0, midpoint),
-      CASH_DENOMINATIONS.slice(midpoint),
-    ];
+    const left = CASH_DENOMINATIONS.slice(0, midpoint);
+    const right = CASH_DENOMINATIONS.slice(midpoint);
+    const rowCount = Math.max(left.length, right.length);
+    return Array.from({ length: rowCount }, (_, index) => ({
+      left: left[index] ?? null,
+      right: right[index] ?? null,
+    }));
   }, []);
+
+  const renderAnyAmountRow = () => (
+    <Stack key="any-amount" direction="row" spacing={0.75} alignItems="center">
+      <Typography
+        sx={{ width: 40, fontWeight: 700, flexShrink: 0, fontSize: 13 }}
+      >
+        Any
+      </Typography>
+      <TextField
+        value={anyAmount}
+        onChange={(e) =>
+          onAnyAmountChange(sanitizeMoneyFieldInput(e.target.value))
+        }
+        placeholder="0"
+        size="small"
+        inputProps={{
+          inputMode: "decimal",
+          "aria-label": "Any additional cash amount",
+        }}
+        sx={{ flex: 1, minWidth: 0 }}
+      />
+      <Typography
+        sx={{
+          width: 72,
+          textAlign: "right",
+          fontSize: 11,
+          color: "text.secondary",
+          flexShrink: 0,
+        }}
+      >
+        {formatPeso(parseCashCount(anyAmount))}
+      </Typography>
+    </Stack>
+  );
 
   const renderDenominationRow = (denom: CashDenomination) => {
     const lineTotal = denom * parseCashCount(counts[denom]);
@@ -303,11 +345,30 @@ const CashCountPopup: React.FC<CashCountPopupProps> = ({
 
       <Stack spacing={1.25} sx={{ p: 1.5 }}>
         <Grid container spacing={1.5}>
-          {denominationColumns.map((column, columnIndex) => (
-            <Grid key={columnIndex} size={{ xs: 12, sm: 6 }}>
-              <Stack spacing={1}>{column.map(renderDenominationRow)}</Stack>
-            </Grid>
-          ))}
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <Stack spacing={1}>
+              {denominationRows.map((row, index) =>
+                row.left != null ? (
+                  renderDenominationRow(row.left)
+                ) : (
+                  <Box key={`left-empty-${index}`} sx={{ height: 40 }} />
+                ),
+              )}
+            </Stack>
+          </Grid>
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <Stack spacing={1}>
+              {denominationRows.map((row, index) =>
+                row.right != null ? (
+                  renderDenominationRow(row.right)
+                ) : (
+                  <React.Fragment key={`any-${index}`}>
+                    {renderAnyAmountRow()}
+                  </React.Fragment>
+                ),
+              )}
+            </Stack>
+          </Grid>
         </Grid>
         <Box
           sx={{
