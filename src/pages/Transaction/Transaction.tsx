@@ -40,24 +40,58 @@ import {
 import { isTransactionTransferred } from "../../utils/transactionTransfer";
 import { getTotalLoads } from "../../utils/transactionPickup";
 import { hasTransactionRackLocation } from "../../constants/rackLocation";
+import { getTransactionLoadUnits } from "../../utils/transactionLoadUnits";
+import {
+  clearTransactionListFilters,
+  loadTransactionFilterPersistEnabled,
+  loadTransactionListFilters,
+  saveTransactionFilterPersistEnabled,
+  saveTransactionListFilters,
+} from "./transactionListFilterStorage";
+
+const loadPersistedListFilters = () => loadTransactionListFilters();
 
 const Transaction = () => {
+  const persistedListFiltersRef = React.useRef(loadPersistedListFilters());
+  const persistedListFilters = persistedListFiltersRef.current;
+
   const [openTransaction, setOpenTransaction] = React.useState(false);
   const [selectedTransaction, setSelectedTransaction] =
     React.useState<Transaction | null>(null);
-  const [showPendingOnly, setShowPendingOnly] = React.useState(false);
+  const [showPendingOnly, setShowPendingOnly] = React.useState(
+    persistedListFilters?.showPendingOnly ?? false,
+  );
   const [showReadyForPickupOnly, setShowReadyForPickupOnly] =
-    React.useState(false);
-  const [sortBy, setSortBy] = React.useState<TransactionSortBy>("default");
+    React.useState(persistedListFilters?.showReadyForPickupOnly ?? false);
+  const [sortBy, setSortBy] = React.useState<TransactionSortBy>(
+    persistedListFilters?.sortBy ?? "default",
+  );
   const [sortDirection, setSortDirection] =
-    React.useState<TransactionSortDirection>("desc");
+    React.useState<TransactionSortDirection>(
+      persistedListFilters?.sortDirection ?? "desc",
+    );
   const [loadTypeFilter, setLoadTypeFilter] =
-    React.useState<TransactionLoadTypeFilter>("");
-  const [showUnpaidOnly, setShowUnpaidOnly] = React.useState(false);
-  const [showTransferredOnly, setShowTransferredOnly] = React.useState(false);
-  const [showDeliveryOnly, setShowDeliveryOnly] = React.useState(false);
-  const [priceMin, setPriceMin] = React.useState("");
-  const [priceMax, setPriceMax] = React.useState("");
+    React.useState<TransactionLoadTypeFilter>(
+      persistedListFilters?.loadTypeFilter ?? "",
+    );
+  const [showUnpaidOnly, setShowUnpaidOnly] = React.useState(
+    persistedListFilters?.showUnpaidOnly ?? false,
+  );
+  const [showTransferredOnly, setShowTransferredOnly] = React.useState(
+    persistedListFilters?.showTransferredOnly ?? false,
+  );
+  const [showDeliveryOnly, setShowDeliveryOnly] = React.useState(
+    persistedListFilters?.showDeliveryOnly ?? false,
+  );
+  const [priceMin, setPriceMin] = React.useState(
+    persistedListFilters?.priceMin ?? "",
+  );
+  const [priceMax, setPriceMax] = React.useState(
+    persistedListFilters?.priceMax ?? "",
+  );
+  const [persistFilters, setPersistFilters] = React.useState(
+    loadTransactionFilterPersistEnabled,
+  );
   const [addonsPricing, setAddonsPricing] = React.useState<AddonsPricing>(
     DEFAULT_ADDONS_PRICING,
   );
@@ -188,6 +222,7 @@ const Transaction = () => {
   }, []);
 
   const handleClearFilters = React.useCallback(() => {
+    clearTransactionListFilters();
     setShowPendingOnly(false);
     setShowReadyForPickupOnly(false);
     setShowUnpaidOnly(false);
@@ -200,6 +235,75 @@ const Transaction = () => {
     setPriceMax("");
     clearFilters();
   }, [clearFilters]);
+
+  const handlePersistFiltersChange = React.useCallback(
+    (checked: boolean) => {
+      saveTransactionFilterPersistEnabled(checked);
+      setPersistFilters(checked);
+      if (!checked) {
+        clearTransactionListFilters();
+        return;
+      }
+      saveTransactionListFilters({
+        searchText,
+        dateFrom: dateFrom?.isValid() ? dateFrom.format("YYYY-MM-DD") : null,
+        dateTo: dateTo?.isValid() ? dateTo.format("YYYY-MM-DD") : null,
+        showPendingOnly,
+        showReadyForPickupOnly,
+        showUnpaidOnly,
+        showTransferredOnly,
+        showDeliveryOnly,
+        sortBy,
+        sortDirection,
+        loadTypeFilter,
+        priceMin,
+        priceMax,
+      });
+    },
+    [
+      dateFrom,
+      dateTo,
+      loadTypeFilter,
+      priceMax,
+      priceMin,
+      searchText,
+      showDeliveryOnly,
+      showPendingOnly,
+      showReadyForPickupOnly,
+      showTransferredOnly,
+      showUnpaidOnly,
+      sortBy,
+      sortDirection,
+    ],
+  );
+
+  React.useEffect(() => {
+    if (!persistFilters) return;
+    saveTransactionListFilters({
+      showPendingOnly,
+      showReadyForPickupOnly,
+      showUnpaidOnly,
+      showTransferredOnly,
+      showDeliveryOnly,
+      sortBy,
+      sortDirection,
+      loadTypeFilter,
+      priceMin,
+      priceMax,
+    });
+  }, [
+    persistFilters,
+    showPendingOnly,
+    showReadyForPickupOnly,
+    showUnpaidOnly,
+    showTransferredOnly,
+    showDeliveryOnly,
+    sortBy,
+    sortDirection,
+    loadTypeFilter,
+    priceMin,
+    priceMax,
+  ]);
 
   const handleSearch = React.useCallback(
     (overrides?: Parameters<typeof search>[0]) => {
@@ -284,12 +388,12 @@ const Transaction = () => {
         ) {
           return totals;
         }
-        const loads = getTotalLoads(transaction);
+        const loads = getTransactionLoadUnits(transaction);
         totals.loaded += loads;
         totals.loadedTransactions += 1;
         if (hasTransactionRackLocation(transaction)) {
-          totals.done += loads;
           totals.doneTransactions += 1;
+          totals.done += getTransactionLoadUnits(transaction);
         }
         return totals;
       },
@@ -545,6 +649,7 @@ const Transaction = () => {
         priceMin={priceMin}
         priceMax={priceMax}
         priceRangeInvalid={priceRangeInvalid}
+        persistFilters={persistFilters}
         onShowPendingOnlyChange={setShowPendingOnly}
         onShowReadyForPickupOnlyChange={handleReadyForPickupChange}
         onShowUnpaidOnlyChange={setShowUnpaidOnly}
@@ -555,6 +660,7 @@ const Transaction = () => {
         onLoadTypeFilterChange={setLoadTypeFilter}
         onPriceMinChange={setPriceMin}
         onPriceMaxChange={setPriceMax}
+        onPersistFiltersChange={handlePersistFiltersChange}
       />
 
       <Stack

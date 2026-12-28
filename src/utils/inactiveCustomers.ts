@@ -54,6 +54,12 @@ export const formatLastLoadAgo = (
   return years === 1 ? "1 year ago" : `${years} years ago`;
 };
 
+/** Checkbox label for Last Load filters, e.g. "1 week ago" → "1 week". */
+export const formatLastLoadFilterLabel = (lastLoadAgo: string): string => {
+  if (!lastLoadAgo || lastLoadAgo === "-") return lastLoadAgo;
+  return lastLoadAgo.replace(/ ago$/i, "");
+};
+
 const getDateReceived = (transaction: Transaction): string | null => {
   const row = transaction as Transaction & { datereceived?: string };
   return transaction.dateReceived || row.datereceived || null;
