@@ -31,6 +31,16 @@ export const sanitizeMoneyFieldInput = (raw: string): string => {
   return `${intPart}.${fracPart}`;
 };
 
+/** Same as sanitizeMoneyFieldInput, but a leading minus is kept. */
+export const sanitizeSignedMoneyFieldInput = (raw: string): string => {
+  const stripped = raw.replace(/,/g, "");
+  const negative = stripped.trimStart().startsWith("-");
+  const unsigned = sanitizeMoneyFieldInput(stripped.replace(/-/g, ""));
+  if (!negative) return unsigned;
+  if (unsigned === "") return "-";
+  return `-${unsigned}`;
+};
+
 export const parseCashCount = (raw: string): number => {
   const trimmed = raw.trim();
   if (trimmed === "") return 0;

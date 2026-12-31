@@ -50,6 +50,7 @@ import {
   emptyCashDenominationCounts,
   hasCashDenominationInput,
   sanitizeMoneyFieldInput,
+  sanitizeSignedMoneyFieldInput,
   sumCashCountWithAnyAmount,
   type CashDenominationCounts,
 } from "./cashCountDenominations";
@@ -423,13 +424,15 @@ const TransactionReport: React.FC = () => {
   );
 
   const [cashPanukliInput, setCashPanukliInput] = React.useState(() =>
-    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.panukli ?? ""),
+    sanitizeSignedMoneyFieldInput(initialCashPersistedRef.current?.panukli ?? ""),
   );
   const [cashAnyAmountInput, setCashAnyAmountInput] = React.useState(() =>
     sanitizeMoneyFieldInput(initialCashPersistedRef.current?.anyAmount ?? ""),
   );
   const [cashOnHandInput, setCashOnHandInput] = React.useState(() =>
-    sanitizeMoneyFieldInput(initialCashPersistedRef.current?.cashOnHand ?? ""),
+    sanitizeSignedMoneyFieldInput(
+      initialCashPersistedRef.current?.cashOnHand ?? "",
+    ),
   );
   const [cashCountPopupOpen, setCashCountPopupOpen] = React.useState(false);
   const cashOnHandFieldRef = React.useRef<HTMLDivElement>(null);
@@ -987,7 +990,7 @@ const TransactionReport: React.FC = () => {
                     value={cashPanukliInput}
                     onChange={(e) =>
                       setCashPanukliInput(
-                        sanitizeMoneyFieldInput(e.target.value),
+                        sanitizeSignedMoneyFieldInput(e.target.value),
                       )
                     }
                     placeholder="0"
@@ -995,7 +998,7 @@ const TransactionReport: React.FC = () => {
                     fullWidth
                     InputLabelProps={{ shrink: true }}
                     inputProps={{
-                      inputMode: "decimal",
+                      inputMode: "text",
                       "aria-label": "Initials panukli amount",
                     }}
                   />
@@ -1008,7 +1011,7 @@ const TransactionReport: React.FC = () => {
                     onChange={(e) => {
                       if (!cashDenominationActive) {
                         setCashOnHandInput(
-                          sanitizeMoneyFieldInput(e.target.value),
+                          sanitizeSignedMoneyFieldInput(e.target.value),
                         );
                       }
                     }}
@@ -1017,7 +1020,7 @@ const TransactionReport: React.FC = () => {
                     fullWidth
                     InputLabelProps={{ shrink: true }}
                     inputProps={{
-                      inputMode: "decimal",
+                      inputMode: "text",
                       "aria-label": "Total cash on hand",
                     }}
                     sx={

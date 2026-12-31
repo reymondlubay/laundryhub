@@ -7,8 +7,12 @@ import {
   Button,
   CircularProgress,
   Divider,
+  FormControl,
   Grid,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -19,6 +23,7 @@ import {
   TableSortLabel,
   TextField,
   Typography,
+  useTheme,
 } from "@mui/material";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -84,8 +89,11 @@ type CustomerRankRow = {
   totalDiscount: number;
 };
 
-const RANKING_LOOKBACK_YEARS = 2;
 const STALE_LAST_TRANSACTION_DAYS = 14;
+const TOP_RANK_HIGHLIGHT_COUNT = 10;
+
+type RankFrequency = "monthly" | "yearly";
+type RankBy = "totalLoads" | "totalTransactions" | "totalPaid";
 
 const isLastTransactionMoreThanTwoWeeks = (
   value: string | null | undefined,
@@ -120,6 +128,21 @@ const normalizeRange = (from: Dayjs, to: Dayjs): { from: Dayjs; to: Dayjs } => {
     return { from: to, to: from };
   }
   return { from, to };
+};
+
+const rankByLabel = (rankBy: RankBy): string => {
+  if (rankBy === "totalTransactions") return "Total Transactions";
+  if (rankBy === "totalPaid") return "Total Paid";
+  return "Total Loads";
+};
+
+const getRankSortValue = (
+  row: Omit<CustomerRankRow, "rank">,
+  rankBy: RankBy,
+): number => {
+  if (rankBy === "totalTransactions") return row.totalTransactions;
+  if (rankBy === "totalPaid") return row.totalPaid;
+  return row.totalLoads;
 };
 
 const getTransactionDateReceived = (
@@ -184,6 +207,7 @@ const isWithinDateRange = (
 };
 
 const CustomerReport: React.FC = () => {
+  const theme = useTheme();
   const [customers, setCustomers] = React.useState<Customer[]>([]);
   const [transactions, setTransactions] = React.useState<Transaction[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -204,6 +228,14 @@ const CustomerReport: React.FC = () => {
   } = usePaginatedTableScroll();
   const [rankPage, setRankPage] = React.useState(0);
   const [rankRowsPerPage, setRankRowsPerPage] = React.useState(20);
+  const [rankFrequency, setRankFrequency] =
+    React.useState<RankFrequency>("yearly");
+  const [rankBy, setRankBy] = React.useState<RankBy>("totalLoads");
+  const [rankCustomerId, setRankCustomerId] = React.useState<string>("");
+  const [rankMonthFrom, setRankMonthFrom] = React.useState<Dayjs>(dayjs());
+  const [rankMonthTo, setRankMonthTo] = React.useState<Dayjs>(dayjs());
+  const [rankYearFrom, setRankYearFrom] = React.useState<Dayjs>(dayjs());
+  const [rankYearTo, setRankYearTo] = React.useState<Dayjs>(dayjs());
   const {
     tableContainerRef: rankTableContainerRef,
     onPageChange: makeRankPageChange,
@@ -233,6 +265,18 @@ const CustomerReport: React.FC = () => {
   React.useEffect(() => {
     setPage(0);
   }, [selectedCustomer, monthFrom, monthTo]);
+
+  React.useEffect(() => {
+    setRankPage(0);
+  }, [
+    rankFrequency,
+    rankBy,
+    rankCustomerId,
+    rankMonthFrom,
+    rankMonthTo,
+    rankYearFrom,
+    rankYearTo,
+  ]);
 
   React.useEffect(() => {
     const loadData = async () => {
@@ -373,13 +417,53 @@ const CustomerReport: React.FC = () => {
     return rows;
   }, [reportRows, sortColumn, sortOrder]);
 
+  const rankValidationError = React.useMemo(() => {
+    const now = dayjs();
+
+    if (rankFrequency === "monthly") {
+      if (
+        rankMonthFrom.isAfter(now, "month") ||
+        rankMonthTo.isAfter(now, "month")
+      ) {
+        return "Future month is not allowed.";
+      }
+      if (rankMonthTo.isBefore(rankMonthFrom, "month")) {
+        return "To month cannot be earlier than From month.";
+      }
+      return null;
+    }
+
+    if (rankYearFrom.isAfter(now, "year") || rankYearTo.isAfter(now, "year")) {
+      return "Future year is not allowed.";
+    }
+    if (rankYearTo.isBefore(rankYearFrom, "year")) {
+      return "To year cannot be earlier than From year.";
+    }
+    return null;
+  }, [
+    rankFrequency,
+    rankMonthFrom,
+    rankMonthTo,
+    rankYearFrom,
+    rankYearTo,
+  ]);
+
   const rankingRange = React.useMemo(() => {
-    const to = dayjs().endOf("day");
-    const from = dayjs().subtract(RANKING_LOOKBACK_YEARS, "year").startOf("day");
-    return { from, to };
-  }, []);
+    if (rankFrequency === "monthly") {
+      return {
+        from: rankMonthFrom.startOf("month"),
+        to: rankMonthTo.endOf("month"),
+      };
+    }
+    return {
+      from: rankYearFrom.startOf("year"),
+      to: rankYearTo.endOf("year"),
+    };
+  }, [rankFrequency, rankMonthFrom, rankMonthTo, rankYearFrom, rankYearTo]);
 
   const customerRankRows = React.useMemo<CustomerRankRow[]>(() => {
+    if (rankValidationError) return [];
+
     const rowsByCustomer = new Map<
       string,
       Omit<CustomerRankRow, "rank">
@@ -451,18 +535,37 @@ const CustomerReport: React.FC = () => {
       rowsByCustomer.set(txCustomerId, current);
     });
 
-    return Array.from(rowsByCustomer.values())
+    const ranked = Array.from(rowsByCustomer.values())
       .sort((a, b) => {
-        if (b.totalTransactions !== a.totalTransactions) {
-          return b.totalTransactions - a.totalTransactions;
+        const aPrimary = getRankSortValue(a, rankBy);
+        const bPrimary = getRankSortValue(b, rankBy);
+        if (bPrimary !== aPrimary) {
+          return bPrimary - aPrimary;
         }
         if (b.totalLoads !== a.totalLoads) {
           return b.totalLoads - a.totalLoads;
         }
+        if (b.totalTransactions !== a.totalTransactions) {
+          return b.totalTransactions - a.totalTransactions;
+        }
+        if (b.totalPaid !== a.totalPaid) {
+          return b.totalPaid - a.totalPaid;
+        }
         return a.customerName.localeCompare(b.customerName);
       })
       .map((row, index) => ({ ...row, rank: index + 1 }));
-  }, [addonsPricing, customers, rankingRange, transactions]);
+
+    if (!rankCustomerId) return ranked;
+    return ranked.filter((row) => row.customerId === rankCustomerId);
+  }, [
+    addonsPricing,
+    customers,
+    rankBy,
+    rankCustomerId,
+    rankValidationError,
+    rankingRange,
+    transactions,
+  ]);
 
   const totals = React.useMemo(() => {
     return sortedReportRows.reduce(
@@ -741,10 +844,161 @@ const CustomerReport: React.FC = () => {
             Customer Rank
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Ranked by transactions from{" "}
+            Ranked by {rankByLabel(rankBy).toLowerCase()} from{" "}
             {rankingRange.from.format("MM-DD-YY")} to{" "}
-            {rankingRange.to.format("MM-DD-YY")} (last 2 years).
+            {rankingRange.to.format("MM-DD-YY")}.
           </Typography>
+          <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <FormControl size="small" fullWidth>
+                <InputLabel id="rank-frequency-label">Frequency</InputLabel>
+                <Select
+                  labelId="rank-frequency-label"
+                  label="Frequency"
+                  value={rankFrequency}
+                  onChange={(e) =>
+                    setRankFrequency(e.target.value as RankFrequency)
+                  }
+                >
+                  <MenuItem value="monthly">Monthly</MenuItem>
+                  <MenuItem value="yearly">Yearly</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <FormControl size="small" fullWidth>
+                <InputLabel id="rank-by-label">Rank By</InputLabel>
+                <Select
+                  labelId="rank-by-label"
+                  label="Rank By"
+                  value={rankBy}
+                  onChange={(e) => setRankBy(e.target.value as RankBy)}
+                >
+                  <MenuItem value="totalLoads">Total Loads</MenuItem>
+                  <MenuItem value="totalTransactions">
+                    Total Transactions
+                  </MenuItem>
+                  <MenuItem value="totalPaid">Total Paid</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Autocomplete
+                size="small"
+                options={customers}
+                value={
+                  customers.find((customer) => customer.id === rankCustomerId) ||
+                  null
+                }
+                onChange={(_, value) => setRankCustomerId(value?.id || "")}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                getOptionLabel={(option) => option.name || ""}
+                renderInput={(params) => (
+                  <TextField {...params} label="Customer Filter" />
+                )}
+              />
+            </Grid>
+            {rankFrequency === "monthly" ? (
+              <>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <LocalizationProvider dateAdapter={AdapterDayjs}>
+                    <DatePicker
+                      label="From Month"
+                      views={["year", "month"]}
+                      openTo="month"
+                      disableFuture
+                      maxDate={rankMonthTo.endOf("month")}
+                      value={rankMonthFrom}
+                      onChange={(value) => {
+                        if (!value) return;
+                        setRankMonthFrom(value);
+                        if (rankMonthTo.isBefore(value, "month")) {
+                          setRankMonthTo(value);
+                        }
+                      }}
+                      slotProps={{
+                        textField: { size: "small", fullWidth: true },
+                      }}
+                    />
+                  </LocalizationProvider>
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <LocalizationProvider dateAdapter={AdapterDayjs}>
+                    <DatePicker
+                      label="To Month"
+                      views={["year", "month"]}
+                      openTo="month"
+                      disableFuture
+                      minDate={rankMonthFrom.startOf("month")}
+                      value={rankMonthTo}
+                      onChange={(value) => {
+                        if (!value) return;
+                        setRankMonthTo(value);
+                        if (value.isBefore(rankMonthFrom, "month")) {
+                          setRankMonthFrom(value);
+                        }
+                      }}
+                      slotProps={{
+                        textField: { size: "small", fullWidth: true },
+                      }}
+                    />
+                  </LocalizationProvider>
+                </Grid>
+              </>
+            ) : (
+              <>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <LocalizationProvider dateAdapter={AdapterDayjs}>
+                    <DatePicker
+                      label="From Year"
+                      views={["year"]}
+                      openTo="year"
+                      disableFuture
+                      maxDate={rankYearTo.endOf("year")}
+                      value={rankYearFrom}
+                      onChange={(value) => {
+                        if (!value) return;
+                        setRankYearFrom(value);
+                        if (rankYearTo.isBefore(value, "year")) {
+                          setRankYearTo(value);
+                        }
+                      }}
+                      slotProps={{
+                        textField: { size: "small", fullWidth: true },
+                      }}
+                    />
+                  </LocalizationProvider>
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <LocalizationProvider dateAdapter={AdapterDayjs}>
+                    <DatePicker
+                      label="To Year"
+                      views={["year"]}
+                      openTo="year"
+                      disableFuture
+                      minDate={rankYearFrom.startOf("year")}
+                      value={rankYearTo}
+                      onChange={(value) => {
+                        if (!value) return;
+                        setRankYearTo(value);
+                        if (value.isBefore(rankYearFrom, "year")) {
+                          setRankYearFrom(value);
+                        }
+                      }}
+                      slotProps={{
+                        textField: { size: "small", fullWidth: true },
+                      }}
+                    />
+                  </LocalizationProvider>
+                </Grid>
+              </>
+            )}
+          </Grid>
+          {rankValidationError ? (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {rankValidationError}
+            </Alert>
+          ) : null}
           <TableContainer ref={rankTableContainerRef} sx={{ maxHeight: 520 }}>
             <Table size="small" stickyHeader>
               <TableHead>
@@ -763,7 +1017,7 @@ const CustomerReport: React.FC = () => {
                 {customerRankRows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={8} align="center">
-                      No customer transactions in the last 2 years.
+                      No customer transactions in the selected range.
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -777,10 +1031,30 @@ const CustomerReport: React.FC = () => {
                         isLastTransactionMoreThanTwoWeeks(
                           row.lastTransactionDate,
                         );
+                      const isTopRank = row.rank <= TOP_RANK_HIGHLIGHT_COUNT;
                       return (
-                      <TableRow key={`rank-${row.customerId}`}>
-                        <TableCell>{row.rank}</TableCell>
-                        <TableCell>{row.customerName}</TableCell>
+                      <TableRow
+                        key={`rank-${row.customerId}`}
+                        sx={
+                          isTopRank
+                            ? {
+                                "&&, &&:nth-of-type(odd), &&:nth-of-type(even), &&:hover":
+                                  {
+                                    backgroundColor:
+                                      theme.palette.mode === "dark"
+                                        ? "rgba(255, 193, 7, 0.22)"
+                                        : "rgba(255, 193, 7, 0.32)",
+                                  },
+                              }
+                            : undefined
+                        }
+                      >
+                        <TableCell sx={isTopRank ? { fontWeight: 700 } : undefined}>
+                          {row.rank}
+                        </TableCell>
+                        <TableCell sx={isTopRank ? { fontWeight: 700 } : undefined}>
+                          {row.customerName}
+                        </TableCell>
                         <TableCell>
                           <Box
                             component="span"

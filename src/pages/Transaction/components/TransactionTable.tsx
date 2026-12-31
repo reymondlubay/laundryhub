@@ -1917,8 +1917,80 @@ function TransactionTableInner({
         cellClass: "tx-cell-center",
         sortable: false,
         suppressMovable: true,
-        cellRenderer: (params: ICellRendererParams<FlatTransactionRow>) =>
-          params.data?.isFirstRow && params.value ? (
+        cellRenderer: (params: ICellRendererParams<FlatTransactionRow>) => {
+          if (!params.data?.isFirstRow) return "";
+          const transferred = Boolean(params.data.isTransferred);
+          const hasDateLoaded = Boolean(params.value);
+          const transferredAt = params.data.dateTransferred;
+          const hasTransferredAt = Boolean(
+            transferredAt && dayjs(transferredAt).isValid(),
+          );
+          if (!transferred && !hasDateLoaded) return "";
+
+          if (transferred) {
+            return (
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: hasTransferredAt ? "space-between" : "center",
+                  gap: 0.5,
+                  py: 0.25,
+                  px: 0,
+                  width: "100%",
+                  lineHeight: 1.45,
+                }}
+              >
+                {hasTransferredAt ? (
+                  <Box
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-start",
+                      justifyContent: "center",
+                      minWidth: 0,
+                      flex: 1,
+                      textAlign: "left",
+                      color: "warning.main",
+                    }}
+                  >
+                    <span>{dayjs(transferredAt).format("MM-DD-YY")}</span>
+                    <span>{dayjs(transferredAt).format("h:mm A")}</span>
+                  </Box>
+                ) : null}
+                <Tooltip
+                  title={
+                    hasTransferredAt
+                      ? `Transferred ${dayjs(transferredAt).format("MM-DD-YY h:mm A")}`
+                      : "Transferred"
+                  }
+                >
+                  <Box
+                    component="span"
+                    aria-label="transferred"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      height: TX_TABLE_STATUS_ICON_SIZE + 4,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <SwapHorizIcon
+                      sx={{
+                        color: "warning.main",
+                        fontSize: TX_TABLE_STATUS_ICON_SIZE,
+                        display: "block",
+                      }}
+                    />
+                  </Box>
+                </Tooltip>
+              </Box>
+            );
+          }
+
+          return (
             <Box
               sx={{
                 display: "flex",
@@ -1934,9 +2006,8 @@ function TransactionTableInner({
               <span>{dayjs(params.value).format("MM-DD-YY")}</span>
               <span>{dayjs(params.value).format("h:mm A")}</span>
             </Box>
-          ) : (
-            ""
-          ),
+          );
+        },
       },
       {
         headerName: "Date Paid",
